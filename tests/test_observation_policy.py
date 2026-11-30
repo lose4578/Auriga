@@ -12,7 +12,8 @@ from auriga.apps.gateway.workbench import Workbench
 from auriga.runtime.harness import Harness
 from auriga.core.config import Config
 from auriga.core.observation_policy import (ACTOR_PROFILE, LEGACY_ACTOR_PROFILE, ACTOR_POLICY,
-    DEVELOPMENT_TOOLS, actor_robot_state, actor_policy, require_actor_observation, reject_privileged)
+    DEVELOPMENT_TOOLS, actor_information_disclosure, actor_robot_state, actor_policy, require_actor_observation,
+    reject_privileged, run_actor_policy)
 from auriga.core.storage.store import Store
 from auriga.runtime.tools.definitions import TOOLS
 from test_harness import FixtureRobot
@@ -112,6 +113,72 @@ class ObservationPolicyTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "contact_truth"):
                 actor_robot_state(state, ACTOR_PROFILE)
 
+    def test_mobile_manipulator_state_keeps_base_torso_and_jaw_opening(self):
+        # A single-arm mobile manipulator (RoboCasa PandaOmron) maps its arm to the right slot.
+        state = {"arms": {"right": {"source_kind": "measurement",
+                  "ee_pose": {"position_m": [1, 2, 3], "quaternion_xyzw": [0, 0, 0, 1], "frame_id": "f",
+                              "tcp_config_id": "t", "source_kind": "measurement"},
+                  "gripper": {"opening_m": 0.04, "opening_source_kind": "measurement", "contact_feedback": None,
+                              "contact_feedback_reason": "no contact sensor exposed"}}},
+                 "mobile_base": {"position_m": [0.5, -1.0, 0.0], "quaternion_xyzw": [0, 0, 0.6, 0.8], "frame_id": "f",
+                                 "source_kind": "measurement"},
+                 "torso": {"height_m": 0.12, "joint_names": ["mobilebase0_joint_torso_height"],
+                           "source_kind": "measurement"},
+                 "frame_id": "f", "tcp_config_id": "t", "sim_step": 7, "step_domain": "robocasa_control_step"}
+        original = deepcopy(state)
+        legacy = actor_robot_state(state, LEGACY_ACTOR_PROFILE)
+        self.assertEqual(legacy["mobile_base"], state["mobile_base"])
+        self.assertEqual(legacy["torso"], {"height_m": 0.12, "source_kind": "measurement"})
+        self.assertEqual(legacy["arms"]["right"]["gripper"], {"opening_m": 0.04, "opening_source_kind": "measurement"})
+        self.assertEqual(actor_robot_state(state, ACTOR_PROFILE)["torso"]["joint_names"], ["mobilebase0_joint_torso_height"])
+        self.assertEqual(state, original)
+        without = {key: value for key, value in state.items() if key not in ("mobile_base", "torso")}
+        self.assertNotIn("mobile_base", actor_robot_state(without, LEGACY_ACTOR_PROFILE))  # fixed-base robots omit it
+        for change, error in (
+                (lambda s: s["mobile_base"].update(object_id="counter"), "non_actor_robot_state_field"),
+                (lambda s: s["mobile_base"].update(quaternion_xyzw=[0, 0, 1]), "invalid_quaternion_xyzw"),
+                (lambda s: s["mobile_base"].update(position_m=[0, 0, float("nan")]), "invalid_position_m"),
+                (lambda s: s["mobile_base"].update(scene_graph={}), "privileged_data_not_permitted"),
+                (lambda s: s["torso"].update(height_m=None), "invalid_torso_height_m"),
+                (lambda s: s["torso"].update(height_m=True), "invalid_torso_height_m"),
+                (lambda s: s["torso"].update(lift_target_m=0.2), "non_actor_robot_state_field"),
+                (lambda s: s["arms"]["right"]["gripper"].update(opening_m=-0.001), "invalid_gripper_opening_m"),
+                (lambda s: s["arms"]["right"]["gripper"].update(opening_m=float("inf")), "invalid_gripper_opening_m"),
+                (lambda s: s["arms"]["right"]["gripper"].update(opening_m="0.04"), "invalid_gripper_opening_m"),
+                (lambda s: s["arms"]["right"]["gripper"].update(contact_feedback={"object": "mug"}), "contact_truth"),
+                (lambda s: s["arms"].update(base=s["arms"]["right"]), "invalid_actor_robot_arms")):
+            broken = deepcopy(state)
+            change(broken)
+            for profile in (LEGACY_ACTOR_PROFILE, ACTOR_PROFILE):
+                with self.subTest(error=error, profile=profile), self.assertRaisesRegex(ValueError, error):
+                    actor_robot_state(broken, profile)
+
+    def test_run_policy_names_what_a_backend_s_declared_queries_disclose(self):
+        from auriga.robot.backends.factory import backend_class
+        declared = backend_class("robocasa").query_disclosure            # the RoboCasa backend's declaration
+        parity = dict(environment="robocasa", backend_queries=["back_project_batch", "query_world_map", "preview_stages",
+                                                               "success_criteria", "task_progress", "lift_masks"])
+        self.assertEqual(run_actor_policy(LEGACY_ACTOR_PROFILE, parity, declared),
+                         "robocasa-rgb-proprio-world-map-privileged-task-predicates-v1")      # the v1 label
+        self.assertEqual(actor_information_disclosure(parity, declared),
+                         dict(privileged_task_queries=["success_criteria", "task_progress"],
+                              world_map_queries=["back_project_batch", "query_world_map"]))
+        plain = dict(environment="robocasa", backend_queries=["preview_stages"])
+        self.assertEqual(run_actor_policy(LEGACY_ACTOR_PROFILE, plain, declared), "robocasa-rgb-proprio-no-task-truth-v1")
+        self.assertEqual(run_actor_policy(ACTOR_PROFILE, plain, declared),
+                         "robocasa-calibrated-rgb-proprio-no-task-truth-v1")
+        # A query the backend does not declare as disclosing discloses nothing more: core names no backend's queries.
+        self.assertEqual(run_actor_policy(LEGACY_ACTOR_PROFILE, parity), "robocasa-rgb-proprio-no-task-truth-v1")
+        with self.assertRaisesRegex(ValueError, "unknown_query_disclosure:score"):
+            actor_information_disclosure(parity, {"task_progress": "score"})
+        # Backends without an environment and declared queries (RoboDojo, fixtures) keep the profile's policy.
+        for capabilities in (None, {}, {"backend": "robodojo_curobo"}, dict(environment="robodojo")):
+            with self.subTest(capabilities=capabilities):
+                self.assertIsNone(actor_information_disclosure(capabilities, declared))
+                self.assertEqual(run_actor_policy(ACTOR_PROFILE, capabilities, declared), ACTOR_POLICY)
+        with self.assertRaisesRegex(ValueError, "actor_requires_supported_observation_profile"):
+            run_actor_policy("raw_simulator", parity, declared)
+
     def test_gateway_filters_controls_and_owns_shared_memory(self):
         with tempfile.TemporaryDirectory() as directory:
             memory = Path(directory) / "memory"
@@ -203,3 +270,45 @@ class ObservationPolicyTest(unittest.TestCase):
             for feedback in ({"contacts": []}, "measured", False, 0, []):
                 with self.subTest(profile=profile, feedback=feedback), self.assertRaisesRegex(ValueError, "contact_truth"):
                     require_actor_observation({**capabilities, "gripper_semantics": {"contact_feedback": feedback}}, profile)
+
+
+class EvaluatorFieldPolicyTest(unittest.TestCase):
+    """The compliant condition's evaluator-field list, its recursive check and the profile lookup."""
+
+    def test_the_list_names_every_evaluator_output_the_specs_name(self):
+        from auriga.core.observation_policy import EVALUATOR_FIELDS
+        self.assertEqual(EVALUATOR_FIELDS, {"task_progress", "success", "task_success", "success_criteria",
+                                            "terminated", "robocasa_terminated", "first_success_step",
+                                            "success_step", "native_success", "success_semantics", "reward"})
+
+    def test_any_key_at_any_depth_is_found_and_values_are_never_fields(self):
+        from auriga.core.observation_policy import (EVALUATOR_FIELD_ERROR, evaluator_field_path,
+                                                    reject_evaluator_fields)
+        clean = {"status": "stopped", "reason": "native_success", "stages": [{"reason": "success"}],
+                 "primitive_result": {"rows": [{"label": "task_progress"}]}, "notes": ("success", "reward")}
+        self.assertIsNone(evaluator_field_path(clean))
+        self.assertIsNone(reject_evaluator_fields(clean))
+        cases = (({"success": False}, ("success",)),
+                 ({"a": {"b": [{"c": 1}, {"terminated": None}]}}, ("a", "b", 1, "terminated")),
+                 ({"rows": [[{"first_success_step": 3}]]}, ("rows", 0, 0, "first_success_step")),
+                 ([{"x": 1}, {"reward": 0.5}], (1, "reward")),
+                 ({"primitive_result": {"task_progress": {}}}, ("primitive_result", "task_progress")))
+        for value, path in cases:
+            with self.subTest(path=path):
+                self.assertEqual(evaluator_field_path(value), path)
+                with self.assertRaisesRegex(ValueError, f"^{EVALUATOR_FIELD_ERROR}$"):
+                    reject_evaluator_fields(value)
+        # A narrower list checks only its own keys; the shared error names no field.
+        self.assertIsNone(evaluator_field_path({"success": True}, frozenset({"reward"})))
+        self.assertNotIn("success", EVALUATOR_FIELD_ERROR)
+
+    def test_only_a_declared_compliance_profile_is_a_profile(self):
+        from types import SimpleNamespace
+        from auriga.core.observation_policy import compliance_profile
+        self.assertIsNone(compliance_profile(Config()))
+        self.assertIsNone(compliance_profile(object()))
+        self.assertIsNone(compliance_profile(SimpleNamespace(robocasa=SimpleNamespace(compliance="none"))))
+        self.assertIsNone(compliance_profile(SimpleNamespace(robocasa=SimpleNamespace(compliance="other"))))
+        # A stand-in section: the compliant configuration itself must satisfy the profile's full validator.
+        compliant = SimpleNamespace(robocasa=SimpleNamespace(compliance="policy_observations_v2"))
+        self.assertEqual(compliance_profile(compliant), "policy_observations_v2")

@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "backend": {
+    "environment": "robocoliseum",
+    "robot_model_id": "G2_omnipicker"
+  },
+  "model": {
+    "name": "gpt-6.2-astra",
+    "effort": "high",
+    "native_memories": false,
+    "max_completed_responses": null,
+    "compaction_tool_namespaces": true
+  },
+  "run": {
+    "max_actions": null,
+    "wall_budget_s": null
+  },
+  "features": {
+    "sandbox_enabled": true,
+    "observation_profile": "rgbd_proprio_calibrated_v1",
+    "default_task_notes": false,
+    "task_instruction_overrides": false,
+    "completion_guidance": "none",
+    "external_perception": false,
+    "object_table": false,
+    "scene3d": false,
+    "object_table_observe": false,
+    "scene3d_observe": false,
+    "vggt_height": false,
+    "pose_skill": false,
+    "held_perception": false,
+    "motion_review": true,
+    "enable_wait": true
+  },
+  "storage": {
+    "progress_frames": "exposed_only",
+    "reuse_depth_conversion": true,
+    "scene_blob_links": true
+  },
+  "robocoliseum": {
+    "host": "127.0.0.1",
+    "port": 8999,
+    "sam_endpoint": null,
+    "ik_solver_config": "../third_party/robocoliseum/g2_goal.yaml",
+    "native_robot_config": "G2_omnipicker.json",
+    "control_binding": "../third_party/robocoliseum/native-control-G2_omnipicker.json",
+    "submission_compliance": true,
+    "ack_grace_s": 5,
+    "confirm_loop_head_stop": true,
+    "contact_geometry": "registered",
+    "ik_alternatives": true,
+    "ik_seeds": "multi",
+    "w34_profile": "v4a",
+    "chunk_dispatch": true,
+    "hold_chunk_rows": 60,
+    "finalize_episode_done": true,
+    "dispatch_accounting": true,
+    "keepalive_hold_s": 85,
+    "keepalive_hold_gripper": "commanded",
+    "keepalive_notice": true,
+    "keepalive_notice_version": "v2",
+    "forward_segments": true,
+    "inference_physics_note": true,
+    "program_run_libraries_note": true,
+    "s2_manipulation_guidance": true,
+    "s2_manipulation_guidance_version": "v3"
+  }
+}

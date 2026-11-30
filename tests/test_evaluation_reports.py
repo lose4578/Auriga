@@ -299,6 +299,32 @@ class EvidenceReportsTest(unittest.TestCase):
             after = {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()}
             self.assertEqual(before, after)
 
+    def test_native_audit_requires_the_runtime_origin_the_backend_declared(self):
+        tail = ["no EE action", "no completed or validly native-terminal-interrupted turn"]
+        robocasa = dict(environment="robocasa", data_origin="robocasa_runtime", runtime_protocol="robocasa-native-v1")
+        cases = ((dict(data_origin="synthetic_fixture"), ["not a real RoboDojo run"]),
+                 (dict(data_origin="robodojo_runtime"), []),
+                 (dict(data_origin="robodojo_runtime", capabilities=dict(data_origin="robodojo_runtime")), []),
+                 (dict(data_origin="robocasa_runtime", capabilities=robocasa), []),
+                 # A manifest that misreports the declared origin, or claims one no backend declared, fails.
+                 (dict(data_origin="robodojo_runtime", capabilities=robocasa),
+                  ["not a real native run: expected data_origin robocasa_runtime"]),
+                 (dict(data_origin="robocasa_runtime"), ["not a real RoboDojo run"]),
+                 (dict(data_origin="synthetic_fixture", capabilities=dict(data_origin="synthetic_fixture")),
+                  ["not a real RoboDojo run"]),
+                 # Only a registered environment's origin qualifies, whatever the manifest's capabilities claim.
+                 (dict(data_origin="fixture_runtime", capabilities=dict(data_origin="fixture_runtime")),
+                  ["not a real RoboDojo run"]))
+        for manifest, origin_failures in cases:
+            with self.subTest(manifest=manifest), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                Store(root, {}).close()
+                (root / "codex-raw.jsonl").write_text("")
+                (root / "manifest.json").write_text(json.dumps(dict(run_id="origin", thread_id="thread", **manifest)))
+                result = audit(root, profile="native")
+                self.assertEqual(result["failures"], origin_failures + tail)
+                self.assertTrue(audit(root)["passed"])
+
     def test_integrity_does_not_require_astra_or_native_logs_and_preserves_unknown(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

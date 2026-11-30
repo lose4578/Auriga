@@ -23,16 +23,29 @@ SOURCE_FILES = (
 )
 
 
-def snapshot_actor_source(destination):
-    """Copy actual files; the sandbox mounts this snapshot read-only at /harness."""
+def published_files(environment=None):
+    """Paths (relative to the ``auriga`` package) of the snapshot a run of ``environment`` publishes:
+    ``SOURCE_FILES`` followed by the files its backend adds (robot/backends/factory.actor_harness_source_files;
+    RoboColiseum's own actor tool modules). ``None`` or a backend that adds none: exactly ``SOURCE_FILES``."""
+    from ...robot.backends.factory import actor_harness_source_files
+    extra = tuple(name for name in actor_harness_source_files(environment) if name not in SOURCE_FILES)
+    return SOURCE_FILES + extra
+
+
+def snapshot_actor_source(destination, environment=None):
+    """Copy actual files; the sandbox mounts this snapshot read-only at /harness.
+
+    ``environment``: the run's ``backend.environment``, which decides the published files (``published_files``);
+    ``None`` publishes ``SOURCE_FILES`` only."""
     destination = Path(destination)
     source = Path(__file__).resolve().parents[2]
-    allowed = {"auriga/" + name for name in SOURCE_FILES}
+    files = published_files(environment)
+    allowed = {"auriga/" + name for name in files}
     if destination.is_symlink() or (destination.exists() and any(
             path.is_symlink() or (path.is_file() and path.relative_to(destination).as_posix() not in allowed)
             for path in destination.rglob("*"))):
         raise ValueError("actor_source_snapshot_contains_unpublished_files")
-    for relative in SOURCE_FILES:
+    for relative in files:
         origin = source / relative
         if origin.is_symlink() or not origin.is_file():
             raise ValueError("actor_source_requires_regular_file: " + relative)

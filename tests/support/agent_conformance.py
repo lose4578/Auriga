@@ -663,13 +663,14 @@ class SandboxBoundary:
         self.test.assertTrue(path.is_file(), "the in-namespace probe wrote no report (the native shell did not run it)")
         return json.loads(path.read_text())
 
-    def assert_inside(self, report, snapshot):
+    def assert_inside(self, report, snapshot, environment=None):
         """(a)-(c) on the probe ``report``; ``snapshot``: the host copy of the published source (``<run>/private/
-        actor-source``) that the sandbox mounts at /harness."""
+        actor-source``) that the sandbox mounts at /harness; ``environment``: the session's ``backend.environment``,
+        which decides the published files (``actor_source.published_files``)."""
         test = self.test
-        from auriga.cortex.session.actor_source import SOURCE_FILES
+        from auriga.cortex.session.actor_source import published_files
         # (a) /harness: exactly the published snapshot, byte-identical to the checkout's files, read-only.
-        published = {"auriga/" + name for name in SOURCE_FILES}
+        published = {"auriga/" + name for name in published_files(environment)}
         test.assertEqual(set(report["harness_files"]), published, "/harness is not the published source snapshot")
         test.assertEqual(report["harness_files"], _file_digests(snapshot))
         test.assertEqual(report["harness_files"]["auriga/runtime/harness.py"],
@@ -1734,7 +1735,8 @@ class AgentBackendConformance:
         # (a)-(c) measured inside the namespace by the agent's own shell
         _, ran = self.results_for(probe.id)
         self.assertIn(SANDBOX_PROBE_MARKER, ran.text)
-        boundary.assert_inside(boundary.report(), self.root / "private" / "actor-source")
+        boundary.assert_inside(boundary.report(), self.root / "private" / "actor-source",
+                               session.config.backend.environment)
         # (d) the registry tool call went through the forwarded MCP endpoint and its result through the relay
         (call,) = self.bench.calls
         self.assertEqual((call["params"]["threadId"], call["params"]["turnId"], call["params"]["tool"],

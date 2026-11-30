@@ -16,7 +16,7 @@ from unittest import mock
 from auriga.core.config import Config
 from auriga.runtime.harness import Harness
 from auriga.runtime.programs import isolation
-from auriga.runtime.programs.runner import ProgramRunner, program_runtime
+from auriga.runtime.programs.runner import ProgramRunner, isolation_policy, program_runtime
 from auriga.core.storage.store import Store
 from program_fixture import program_services
 from test_framework_candidates import WaitFixtureRobot
@@ -192,7 +192,7 @@ else:
                 finally:
                     candidate.close();listener.close()
 
-    def test_fork_signals_cross_process_memory_and_fd_access_are_denied(self):
+    def test_fork_signals_namespaces_cross_process_memory_and_fd_access_are_denied(self):
         source="""import ctypes,errno,os
 try:
  child=os.fork()
@@ -211,6 +211,7 @@ for name,args,expected in [
  ('rt_sigqueueinfo',[-1,0,0],errno.EPERM),('rt_tgsigqueueinfo',[-1,-1,0,0],errno.EPERM),
  ('ptrace',[2,-1,0,0],errno.EPERM),('process_vm_readv',[-1,0,0,0,0,0],errno.EPERM),('process_vm_writev',[-1,0,0,0,0,0],errno.EPERM),
  ('pidfd_getfd',[-1,0,0],errno.EPERM),('pidfd_send_signal',[-1,0,0,0],errno.EPERM),
+ ('unshare',[0x10000000],errno.EPERM),('setns',[-1,0],errno.EPERM),
  ('io_uring_setup',[1,0],errno.EPERM)]:
  number=seccomp.seccomp_syscall_resolve_name(name.encode())
  if number<0: continue
@@ -352,6 +353,23 @@ print('broker_and_review_completed')
         self.assertIn('missing-seccomp-fixture', job['reason'])
         self.assertTrue(job['stop_confirmed'])
         self.assertFalse(marker.exists())
+
+    def test_policy_records_the_network_isolation_the_launcher_applies(self):
+        workspace, limits, env = self.root / 'job', {'RLIMIT_AS': 1}, {'HOME': str(self.root / 'job')}
+        historical = {'sandbox_enabled': False, 'read_paths': [], 'write_paths': [str(workspace), '/dev/null',
+                      '/dev/urandom'], 'tcp_ports': [], 'deny_socket_creation': True, 'bounded_program': True,
+                      'limits': limits, 'env': env}
+        with mock.patch('auriga.runtime.programs.runner.landlock_abi', side_effect=AssertionError('abi query')):
+            self.assertEqual(isolation_policy(False, [], workspace, limits, env), historical)
+        for abi, mode in [(0, 'seccomp_socket_denial'), (1, 'seccomp_socket_denial'), (3, 'seccomp_socket_denial'),
+                          (4, 'landlock_tcp_and_seccomp_socket_denial'), (6, 'landlock_tcp_and_seccomp_socket_denial')]:
+            with self.subTest(abi=abi), mock.patch('auriga.runtime.programs.runner.landlock_abi', return_value=abi):
+                policy = isolation_policy(True, ['/runtime'], workspace, limits, env)
+            self.assertEqual(policy, dict(historical, sandbox_enabled=True, read_paths=['/runtime'],
+                                          landlock_abi=abi, network_isolation=mode))
+            # The launcher reaches the same decision from the policy keys it reads.
+            self.assertEqual(isolation.program_network_isolation(policy['tcp_ports'], policy['deny_socket_creation'],
+                                                                 abi)[1], mode)
 
     def test_enabled_launcher_rejects_landlock_or_seccomp_failure_without_exec(self):
         spec = self.root / 'launcher.json'

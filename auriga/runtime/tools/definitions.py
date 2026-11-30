@@ -308,6 +308,27 @@ DEPTH_REQUEST_DESCRIPTIONS = {
     "label": "Optional register_target nonempty actor label up to 200 characters. At most four active target handles; forget unused targets.",
 }
 
+# public_definitions(per_robot_frames=True), selected by create_registry from factory.per_robot_frames (RoboColiseum):
+# the geometry/depth field texts name each robot's calibration frame (env_origin for RoboDojo, base_link for G2) and that
+# grasp/place candidates and skill_help need registered ARX contact geometry. The RoboColiseum contract rewrites match
+# these exact sentences. RoboDojo and RoboCasa publish the tables above.
+PER_ROBOT_FRAME_DESCRIPTIONS = {
+    "parameters": {
+        "depth_query": {"request": "Required RGB-D query/target-management object with kind and the applicable fields in the tool description's input field guide. Coordinates are calibration-frame metres: env_origin for RoboDojo, base_link for G2; pixels/ROI use original images. Grasp/place candidates and skill_help require registered ARX contact geometry. Target-based measurements/candidate use require their recorded episode and current observation; target_status/forget_target can inspect/remove stale handles."},
+    },
+    "geometry_request": {
+        "static_scene_assumption": "Must be true for temporal triangulate/build_scene; asserts only that matched scene content stayed static, not that the robot base stayed fixed. Different base_link captures require global base registration and are currently unsupported. Not needed for same-observation stereo views.",
+        "artifact": "Saved point-cloud handle in its declared frame (metres).",
+    },
+    "depth_request": {
+        "kind": "Required: help, depth_points, region_geometry, grasp_candidates, place_candidates, compare_regions, register_target, refresh_target, target_status, forget_target or skill_help. Grasp/place candidates and the fixed skill_help catalogue require registered ARX contact geometry; G2 returns unsupported for those operations.",
+        "frame_id": "Optional measurement frame; defaults to and must match the observation calibration reference: env_origin for RoboDojo or base_link for G2. It is not an instruction to transform coordinates.",
+        "max_opening_m": "ARX grasp candidates only: optional jaw-opening bound 0.005..0.088807166 metres, default 0.088807166; not a G2 jaw model or grasp verification.",
+        "yaw_deg": "ARX place candidates only: optional yaw -180..180 degrees, default 0, using the ARX robot_action grasp-angle convention; not a native G2 flange orientation.",
+        "after_observation_id": "Required compare_regions: saved AFTER RGB-D observation from the same episode and registered global reference. Separate base_link observations are unsupported without base alignment evidence.",
+    },
+}
+
 PUBLIC_EXAMPLES = {
     "task_plan": [dict(operation="submit", observation_id="obs_1", plan="Task understanding: move the visible target to its support. Approach + completion: choose a clear grasp and route, release, then verify stable placement.", ledger=[]),
         dict(operation="update", attention=[dict(concern="The object may have shifted in the gripper.",
@@ -501,14 +522,16 @@ def _with_input_guide(item):
     return item
 
 
-def _describe_public(item, vggt_height=False, object_table=False, scene3d=False):
+def _describe_public(item, vggt_height=False, object_table=False, scene3d=False, per_robot_frames=False):
     from ...core.contracts import canonical
     name, schema = item["name"], item["inputSchema"]
     overrides, examples = item.pop("_field_help", None) or {}, item.pop("_examples", None)
+    variant = PER_ROBOT_FRAME_DESCRIPTIONS if per_robot_frames else {}
+    field_help = {**PARAMETER_DESCRIPTIONS.get(name, {}), **variant.get("parameters", {}).get(name, {})}
     schemas = schema.get("oneOf", [schema])
     for branch in schemas:
         for field, field_schema in branch.get("properties", {}).items():
-            description = overrides.get(field) or PARAMETER_DESCRIPTIONS.get(name, {}).get(field)
+            description = overrides.get(field) or field_help.get(field)
             if description:
                 field_schema["description"] = description
         request = branch.get("properties", {}).get("request")
@@ -516,7 +539,7 @@ def _describe_public(item, vggt_height=False, object_table=False, scene3d=False)
             if name == 'geometry_query':
                 from ...perception.depth.depth_runtime import DEPTH_KINDS
                 geometry = _geometry_request_schema()
-                descriptions = GEOMETRY_REQUEST_DESCRIPTIONS
+                descriptions = {**GEOMETRY_REQUEST_DESCRIPTIONS, **variant.get("geometry_request", {})}
                 if vggt_height:
                     from ...perception.external.vggt_height import DEFAULT_DESCRIPTION_SENTENCE, DESCRIPTION_SENTENCE, extend_definition
                     selected = vggt_height if isinstance(vggt_height, str) else "optional"
@@ -543,8 +566,8 @@ def _describe_public(item, vggt_height=False, object_table=False, scene3d=False)
                 request.update(geometry)
             else:
                 from ...perception.depth.depth_runtime import request_schema
-                depth = request_schema()
-                _describe_request(depth, DEPTH_REQUEST_DESCRIPTIONS)
+                depth = request_schema(per_robot_frames=per_robot_frames)
+                _describe_request(depth, {**DEPTH_REQUEST_DESCRIPTIONS, **variant.get("depth_request", {})})
                 request.update(depth)
     if examples or name in PUBLIC_EXAMPLES:
         schema["examples"] = examples or deepcopy(PUBLIC_EXAMPLES[name])
@@ -553,10 +576,20 @@ def _describe_public(item, vggt_height=False, object_table=False, scene3d=False)
 
 
 def public_definitions(*, vggt_height=False, object_table=False, scene3d=False, observe3d=(False, False), pose_skill=False,
-                       wall_oss_gate="none", wall_oss_call_budget=2000, wall_oss_monitor=(64, 1, 0.8)):
-    """Publish the same documented input contract to actor and program callers."""
+                       wall_oss_gate="none", wall_oss_call_budget=2000, wall_oss_monitor=(64, 1, 0.8),
+                       episode_memory=False, per_robot_frames=False):
+    """Publish the same documented input contract to actor and program callers.
+
+    ``episode_memory``: the run's operation memory is the episode's own (the compliance profile), and the
+    operation_memory texts say so instead of offering cross-task experience.
+
+    ``per_robot_frames``: the backend declares per-robot frames (factory.per_robot_frames; RoboColiseum); the
+    geometry/depth field texts are PER_ROBOT_FRAME_DESCRIPTIONS instead of the RoboDojo env_origin/ARX texts, and
+    depth_query frame_id accepts env_origin or base_link (default: the observation's calibrated frame) instead of
+    env_origin only."""
     from ..actions.robot_action_schema import ROBOT_ACTION_TOOL
-    from ...cortex.context.operation_memory import MEMORY_DESCRIPTION
+    from ...cortex.context.operation_memory import (EPISODE_MEMORY_DESCRIPTION, EPISODE_REQUEST_DESCRIPTION,
+                                                    MEMORY_DESCRIPTION, REQUEST_DESCRIPTION)
     selected = []
     for original in TOOLS:
         name = original["name"]
@@ -606,12 +639,13 @@ def public_definitions(*, vggt_height=False, object_table=False, scene3d=False, 
             operation_schema["properties"]["evidence_mode"] = dict(type="string", enum=["operation"])
             operation_schema["required"].append("evidence_mode")
             item["inputSchema"] = dict(type="object", oneOf=[image_schema, operation_schema])
-        selected.append(_describe_public(item, vggt_height, object_table, scene3d) if (vggt_height or object_table or scene3d)
-                        else _describe_public(item))
+        selected.append(_describe_public(item, vggt_height, object_table, scene3d, per_robot_frames)
+                        if (vggt_height or object_table or scene3d or per_robot_frames) else _describe_public(item))
     selected.append(_with_input_guide(deepcopy(ROBOT_ACTION_TOOL)))
-    selected.append(_describe_public(dict(type="function", name="operation_memory", description=MEMORY_DESCRIPTION,
+    selected.append(_describe_public(dict(type="function", name="operation_memory",
+            description=EPISODE_MEMORY_DESCRIPTION if episode_memory else MEMORY_DESCRIPTION,
             inputSchema=dict(type="object", properties=dict(request=dict(type="object",
-                description="Required operation-memory request. kind selects help/query/record; scope selects current-task or shared experience. Read the operation_memory description for kind-specific fields and evidence requirements.")),
+                description=EPISODE_REQUEST_DESCRIPTION if episode_memory else REQUEST_DESCRIPTION)),
                 required=["request"], additionalProperties=False))))
     if pose_skill:
         from ...perception.external.pose_skill import definition as pose_plan_definition

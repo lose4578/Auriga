@@ -1,0 +1,228 @@
+{
+ "tree": "v1",
+ "scenarios": {
+  "recovery_evidence": {
+   "turns": [
+    "任务还没完成，请继续。\nRecovery context: {\"measured_home_status\":\"unknown\",\"observation_id\":\"obs-render\",\"tested_recovery\":{\"earlier_candidate_count\":0,\"native_action_count\":3,\"no_native_finals\":0,\"no_new_evidence_finals\":0,\"no_new_evidence_limit\":2,\"scope\":\"nominal candidates at recorded measured state and budget; not global task infeasibility\",\"tested_candidate_count\":1,\"tested_candidates\":[{\"label\":\"stage_preview\",\"observation_id\":\"obs-render\",\"reason\":\"unreachable:stage_0.approach\",\"status\":\"unreachable\"}],\"version\":\"recovery-evidence-v1\"},\"unknown_values_are_null\":true,\"version\":\"recovery-guidance-v4\"}\nUse the tested-candidate ledger; do not repeat an unchanged candidate. An unreachable preview rules out only that candidate at its recorded state, never all routes. Spend a new recovery turn only on a concrete changed hypothesis or missing observation that could change the decision. Fresh IDs or labels are not such evidence. Do not add idle motion to reset recovery accounting. If neither a useful next step nor a decision-changing observation is supported, state the concrete limitation once; do not claim task success or global infeasibility. This episode has no native-step limit.",
+    "任务还没完成，请继续。\nRecovery context: {\"measured_home_status\":\"unknown\",\"observation_id\":\"obs-render\",\"tested_recovery\":{\"earlier_candidate_count\":0,\"native_action_count\":3,\"no_native_finals\":1,\"no_new_evidence_finals\":1,\"no_new_evidence_limit\":2,\"scope\":\"nominal candidates at recorded measured state and budget; not global task infeasibility\",\"tested_candidate_count\":1,\"tested_candidates\":[{\"label\":\"stage_preview\",\"observation_id\":\"obs-render\",\"reason\":\"unreachable:stage_0.approach\",\"status\":\"unreachable\"}],\"version\":\"recovery-evidence-v1\"},\"unknown_values_are_null\":true,\"version\":\"recovery-guidance-v4\"}\nUse the tested-candidate ledger; do not repeat an unchanged candidate. An unreachable preview rules out only that candidate at its recorded state, never all routes. Spend a new recovery turn only on a concrete changed hypothesis or missing observation that could change the decision. Fresh IDs or labels are not such evidence. Do not add idle motion to reset recovery accounting. If neither a useful next step nor a decision-changing observation is supported, state the concrete limitation once; do not claim task success or global infeasibility. This episode has no native-step limit.",
+    "任务还没完成，请继续。\nRecovery context: {\"measured_home_status\":\"unknown\",\"observation_id\":\"obs-render\",\"tested_recovery\":{\"earlier_candidate_count\":0,\"native_action_count\":3,\"no_native_finals\":2,\"no_new_evidence_finals\":0,\"no_new_evidence_limit\":2,\"scope\":\"nominal candidates at recorded measured state and budget; not global task infeasibility\",\"tested_candidate_count\":2,\"tested_candidates\":[{\"label\":\"stage_preview\",\"observation_id\":\"obs-render\",\"reason\":\"unreachable:stage_0.approach\",\"status\":\"unreachable\"},{\"label\":\"stage_preview\",\"observation_id\":\"obs-render\",\"reason\":null,\"status\":\"planned\"}],\"version\":\"recovery-evidence-v1\"},\"unknown_values_are_null\":true,\"version\":\"recovery-guidance-v4\"}\nUse the tested-candidate ledger; do not repeat an unchanged candidate. An unreachable preview rules out only that candidate at its recorded state, never all routes. Spend a new recovery turn only on a concrete changed hypothesis or missing observation that could change the decision. Fresh IDs or labels are not such evidence. Do not add idle motion to reset recovery accounting. If neither a useful next step nor a decision-changing observation is supported, state the concrete limitation once; do not claim task success or global infeasibility. This episode has no native-step limit.",
+    "任务还没完成，请继续。\nRecovery context: {\"measured_home_status\":\"unknown\",\"observation_id\":\"obs-render\",\"tested_recovery\":{\"earlier_candidate_count\":0,\"native_action_count\":3,\"no_native_finals\":3,\"no_new_evidence_finals\":1,\"no_new_evidence_limit\":2,\"scope\":\"nominal candidates at recorded measured state and budget; not global task infeasibility\",\"tested_candidate_count\":2,\"tested_candidates\":[{\"label\":\"stage_preview\",\"observation_id\":\"obs-render\",\"reason\":\"unreachable:stage_0.approach\",\"status\":\"unreachable\"},{\"label\":\"stage_preview\",\"observation_id\":\"obs-render\",\"reason\":null,\"status\":\"planned\"}],\"version\":\"recovery-evidence-v1\"},\"unknown_values_are_null\":true,\"version\":\"recovery-guidance-v4\"}\nUse the tested-candidate ledger; do not repeat an unchanged candidate. An unreachable preview rules out only that candidate at its recorded state, never all routes. Spend a new recovery turn only on a concrete changed hypothesis or missing observation that could change the decision. Fresh IDs or labels are not such evidence. Do not add idle motion to reset recovery accounting. If neither a useful next step nor a decision-changing observation is supported, state the concrete limitation once; do not claim task success or global infeasibility. This episode has no native-step limit.",
+    "任务还没完成，请继续。\nRecovery context: {\"measured_home_status\":\"unknown\",\"observation_id\":\"obs-render\",\"tested_recovery\":{\"earlier_candidate_count\":0,\"native_action_count\":3,\"no_native_finals\":4,\"no_new_evidence_finals\":0,\"no_new_evidence_limit\":2,\"scope\":\"nominal candidates at recorded measured state and budget; not global task infeasibility\",\"tested_candidate_count\":2,\"tested_candidates\":[{\"label\":\"stage_preview\",\"observation_id\":\"obs-render\",\"reason\":null,\"status\":\"planned\"},{\"label\":\"stage_preview\",\"observation_id\":\"obs-render\",\"reason\":\"unreachable:stage_0.approach,stage_0.lift\",\"status\":\"unreachable\"}],\"version\":\"recovery-evidence-v1\"},\"unknown_values_are_null\":true,\"version\":\"recovery-guidance-v4\"}\nUse the tested-candidate ledger; do not repeat an unchanged candidate. An unreachable preview rules out only that candidate at its recorded state, never all routes. Spend a new recovery turn only on a concrete changed hypothesis or missing observation that could change the decision. Fresh IDs or labels are not such evidence. Do not add idle motion to reset recovery accounting. If neither a useful next step nor a decision-changing observation is supported, state the concrete limitation once; do not claim task success or global infeasibility. This episode has no native-step limit.",
+    "任务还没完成，请继续。\nRecovery context: {\"measured_home_status\":\"unknown\",\"observation_id\":\"obs-render\",\"tested_recovery\":{\"earlier_candidate_count\":0,\"native_action_count\":3,\"no_native_finals\":5,\"no_new_evidence_finals\":1,\"no_new_evidence_limit\":2,\"scope\":\"nominal candidates at recorded measured state and budget; not global task infeasibility\",\"tested_candidate_count\":2,\"tested_candidates\":[{\"label\":\"stage_preview\",\"observation_id\":\"obs-render\",\"reason\":null,\"status\":\"planned\"},{\"label\":\"stage_preview\",\"observation_id\":\"obs-render\",\"reason\":\"unreachable:stage_0.approach,stage_0.lift\",\"status\":\"unreachable\"}],\"version\":\"recovery-evidence-v1\"},\"unknown_values_are_null\":true,\"version\":\"recovery-guidance-v4\"}\nUse the tested-candidate ledger; do not repeat an unchanged candidate. An unreachable preview rules out only that candidate at its recorded state, never all routes. Spend a new recovery turn only on a concrete changed hypothesis or missing observation that could change the decision. Fresh IDs or labels are not such evidence. Do not add idle motion to reset recovery accounting. If neither a useful next step nor a decision-changing observation is supported, state the concrete limitation once; do not claim task success or global infeasibility. This episode has no native-step limit."
+   ],
+   "recovery_contexts": [
+    {
+     "measured_home_status": "unknown",
+     "observation_id": "obs-render",
+     "tested_recovery": {
+      "earlier_candidate_count": 0,
+      "native_action_count": 3,
+      "no_native_finals": 0,
+      "no_new_evidence_finals": 0,
+      "no_new_evidence_limit": 2,
+      "scope": "nominal candidates at recorded measured state and budget; not global task infeasibility",
+      "tested_candidate_count": 1,
+      "tested_candidates": [
+       {
+        "label": "stage_preview",
+        "observation_id": "obs-render",
+        "reason": "unreachable:stage_0.approach",
+        "status": "unreachable"
+       }
+      ],
+      "version": "recovery-evidence-v1"
+     },
+     "unknown_values_are_null": true,
+     "version": "recovery-guidance-v4"
+    },
+    {
+     "measured_home_status": "unknown",
+     "observation_id": "obs-render",
+     "tested_recovery": {
+      "earlier_candidate_count": 0,
+      "native_action_count": 3,
+      "no_native_finals": 1,
+      "no_new_evidence_finals": 1,
+      "no_new_evidence_limit": 2,
+      "scope": "nominal candidates at recorded measured state and budget; not global task infeasibility",
+      "tested_candidate_count": 1,
+      "tested_candidates": [
+       {
+        "label": "stage_preview",
+        "observation_id": "obs-render",
+        "reason": "unreachable:stage_0.approach",
+        "status": "unreachable"
+       }
+      ],
+      "version": "recovery-evidence-v1"
+     },
+     "unknown_values_are_null": true,
+     "version": "recovery-guidance-v4"
+    },
+    {
+     "measured_home_status": "unknown",
+     "observation_id": "obs-render",
+     "tested_recovery": {
+      "earlier_candidate_count": 0,
+      "native_action_count": 3,
+      "no_native_finals": 2,
+      "no_new_evidence_finals": 0,
+      "no_new_evidence_limit": 2,
+      "scope": "nominal candidates at recorded measured state and budget; not global task infeasibility",
+      "tested_candidate_count": 2,
+      "tested_candidates": [
+       {
+        "label": "stage_preview",
+        "observation_id": "obs-render",
+        "reason": "unreachable:stage_0.approach",
+        "status": "unreachable"
+       },
+       {
+        "label": "stage_preview",
+        "observation_id": "obs-render",
+        "reason": null,
+        "status": "planned"
+       }
+      ],
+      "version": "recovery-evidence-v1"
+     },
+     "unknown_values_are_null": true,
+     "version": "recovery-guidance-v4"
+    },
+    {
+     "measured_home_status": "unknown",
+     "observation_id": "obs-render",
+     "tested_recovery": {
+      "earlier_candidate_count": 0,
+      "native_action_count": 3,
+      "no_native_finals": 3,
+      "no_new_evidence_finals": 1,
+      "no_new_evidence_limit": 2,
+      "scope": "nominal candidates at recorded measured state and budget; not global task infeasibility",
+      "tested_candidate_count": 2,
+      "tested_candidates": [
+       {
+        "label": "stage_preview",
+        "observation_id": "obs-render",
+        "reason": "unreachable:stage_0.approach",
+        "status": "unreachable"
+       },
+       {
+        "label": "stage_preview",
+        "observation_id": "obs-render",
+        "reason": null,
+        "status": "planned"
+       }
+      ],
+      "version": "recovery-evidence-v1"
+     },
+     "unknown_values_are_null": true,
+     "version": "recovery-guidance-v4"
+    },
+    {
+     "measured_home_status": "unknown",
+     "observation_id": "obs-render",
+     "tested_recovery": {
+      "earlier_candidate_count": 0,
+      "native_action_count": 3,
+      "no_native_finals": 4,
+      "no_new_evidence_finals": 0,
+      "no_new_evidence_limit": 2,
+      "scope": "nominal candidates at recorded measured state and budget; not global task infeasibility",
+      "tested_candidate_count": 2,
+      "tested_candidates": [
+       {
+        "label": "stage_preview",
+        "observation_id": "obs-render",
+        "reason": null,
+        "status": "planned"
+       },
+       {
+        "label": "stage_preview",
+        "observation_id": "obs-render",
+        "reason": "unreachable:stage_0.approach,stage_0.lift",
+        "status": "unreachable"
+       }
+      ],
+      "version": "recovery-evidence-v1"
+     },
+     "unknown_values_are_null": true,
+     "version": "recovery-guidance-v4"
+    },
+    {
+     "measured_home_status": "unknown",
+     "observation_id": "obs-render",
+     "tested_recovery": {
+      "earlier_candidate_count": 0,
+      "native_action_count": 3,
+      "no_native_finals": 5,
+      "no_new_evidence_finals": 1,
+      "no_new_evidence_limit": 2,
+      "scope": "nominal candidates at recorded measured state and budget; not global task infeasibility",
+      "tested_candidate_count": 2,
+      "tested_candidates": [
+       {
+        "label": "stage_preview",
+        "observation_id": "obs-render",
+        "reason": null,
+        "status": "planned"
+       },
+       {
+        "label": "stage_preview",
+        "observation_id": "obs-render",
+        "reason": "unreachable:stage_0.approach,stage_0.lift",
+        "status": "unreachable"
+       }
+      ],
+      "version": "recovery-evidence-v1"
+     },
+     "unknown_values_are_null": true,
+     "version": "recovery-guidance-v4"
+    }
+   ],
+   "stop_reason": "actor_no_progress"
+  },
+  "bounded_only": {
+   "turns": [
+    "任务还没完成，请继续。\nRecovery context: {\"measured_home_status\":\"unknown\",\"observation_id\":\"obs-render\",\"unknown_values_are_null\":true,\"version\":\"recovery-guidance-v1\"}\nBefore acting again, choose one concrete recovery objective and the fresh RGB/measured evidence that would verify it. Briefly identify what failed or remains uncertain and what changes in this attempt (grasp point, orientation, approach route, base pose or support). Plan the complete attempt: approach, manipulation/correction, release or verification and withdrawal. Use previews when they can change this choice. If the evidence does not support a complete attempt, inspect the specific missing evidence or state the concrete limitation instead of repeating the failed motion. Native execution is not proof of useful task progress. This episode has no native-step limit; this advice adds no action, approval gate or completion rule.",
+    "任务还没完成，请继续。\nRecovery context: {\"measured_home_status\":\"unknown\",\"observation_id\":\"obs-render\",\"unknown_values_are_null\":true,\"version\":\"recovery-guidance-v1\"}\nBefore acting again, choose one concrete recovery objective and the fresh RGB/measured evidence that would verify it. Briefly identify what failed or remains uncertain and what changes in this attempt (grasp point, orientation, approach route, base pose or support). Plan the complete attempt: approach, manipulation/correction, release or verification and withdrawal. Use previews when they can change this choice. If the evidence does not support a complete attempt, inspect the specific missing evidence or state the concrete limitation instead of repeating the failed motion. Native execution is not proof of useful task progress. This episode has no native-step limit; this advice adds no action, approval gate or completion rule.",
+    "任务还没完成，请继续。\nRecovery context: {\"measured_home_status\":\"unknown\",\"observation_id\":\"obs-render\",\"unknown_values_are_null\":true,\"version\":\"recovery-guidance-v1\"}\nBefore acting again, choose one concrete recovery objective and the fresh RGB/measured evidence that would verify it. Briefly identify what failed or remains uncertain and what changes in this attempt (grasp point, orientation, approach route, base pose or support). Plan the complete attempt: approach, manipulation/correction, release or verification and withdrawal. Use previews when they can change this choice. If the evidence does not support a complete attempt, inspect the specific missing evidence or state the concrete limitation instead of repeating the failed motion. Native execution is not proof of useful task progress. This episode has no native-step limit; this advice adds no action, approval gate or completion rule.",
+    "任务还没完成，请继续。\nRecovery context: {\"measured_home_status\":\"unknown\",\"observation_id\":\"obs-render\",\"unknown_values_are_null\":true,\"version\":\"recovery-guidance-v1\"}\nBefore acting again, choose one concrete recovery objective and the fresh RGB/measured evidence that would verify it. Briefly identify what failed or remains uncertain and what changes in this attempt (grasp point, orientation, approach route, base pose or support). Plan the complete attempt: approach, manipulation/correction, release or verification and withdrawal. Use previews when they can change this choice. If the evidence does not support a complete attempt, inspect the specific missing evidence or state the concrete limitation instead of repeating the failed motion. Native execution is not proof of useful task progress. This episode has no native-step limit; this advice adds no action, approval gate or completion rule.",
+    "任务还没完成，请继续。\nRecovery context: {\"measured_home_status\":\"unknown\",\"observation_id\":\"obs-render\",\"unknown_values_are_null\":true,\"version\":\"recovery-guidance-v1\"}\nBefore acting again, choose one concrete recovery objective and the fresh RGB/measured evidence that would verify it. Briefly identify what failed or remains uncertain and what changes in this attempt (grasp point, orientation, approach route, base pose or support). Plan the complete attempt: approach, manipulation/correction, release or verification and withdrawal. Use previews when they can change this choice. If the evidence does not support a complete attempt, inspect the specific missing evidence or state the concrete limitation instead of repeating the failed motion. Native execution is not proof of useful task progress. This episode has no native-step limit; this advice adds no action, approval gate or completion rule."
+   ],
+   "recovery_contexts": [
+    {
+     "measured_home_status": "unknown",
+     "observation_id": "obs-render",
+     "unknown_values_are_null": true,
+     "version": "recovery-guidance-v1"
+    },
+    {
+     "measured_home_status": "unknown",
+     "observation_id": "obs-render",
+     "unknown_values_are_null": true,
+     "version": "recovery-guidance-v1"
+    },
+    {
+     "measured_home_status": "unknown",
+     "observation_id": "obs-render",
+     "unknown_values_are_null": true,
+     "version": "recovery-guidance-v1"
+    },
+    {
+     "measured_home_status": "unknown",
+     "observation_id": "obs-render",
+     "unknown_values_are_null": true,
+     "version": "recovery-guidance-v1"
+    },
+    {
+     "measured_home_status": "unknown",
+     "observation_id": "obs-render",
+     "unknown_values_are_null": true,
+     "version": "recovery-guidance-v1"
+    }
+   ],
+   "stop_reason": "actor_no_progress"
+  }
+ }
+}

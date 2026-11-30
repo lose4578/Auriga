@@ -16,11 +16,27 @@ operation_memory separates current-task records from reusable cross-task experie
 with action/observation evidence, without duplicating every action log. Recheck shared experience against
 the current scene; old absolute coordinates and prior success are not current evidence.
 """
+# The same section for a run whose operation memory is the episode's own (the compliance profile).
+EPISODE_MEMORY_INSTRUCTIONS = """
+## Episode memory
+operation_memory keeps lessons of this episode only: task records and general lessons with their conditions.
+Both start empty and nothing in them is kept for another episode. Record useful lessons with action/observation
+evidence, without duplicating every action log. Recheck a lesson against the current scene; old absolute
+coordinates and earlier results are not current evidence.
+"""
 
 SANDBOX_INSTRUCTIONS = """Use native shell and file tools for computation, files and memory inside your sandbox.
 Read the public Harness implementation under /harness. Install Python packages with python3 -m pip;
 packages and working files stay in your sandbox. Web search and general network access are unavailable.
 """
+# Parts of SANDBOX_INSTRUCTIONS that depend on the run: the published Harness source (a backend may publish none,
+# robot/backends/factory.actor_harness_source) and the sandbox's package proxy (features.sandbox_package_egress).
+HARNESS_SOURCE_SENTENCE = "Read the public Harness implementation under /harness. "
+PACKAGE_INSTALL_SENTENCE = "Install Python packages with python3 -m pip;\npackages and working files stay in your sandbox."
+# program_run keeps its computation packages: runner.program_runtime exposes numpy, scipy, Pillow and OpenCV, which
+# the auriga distribution requires.
+NO_PACKAGE_INSTALL_SENTENCE = ("Package installation is unavailable: the shell's python3 has only its standard library;\n"
+                               "program_run programs can import numpy, scipy, PIL and cv2. Working files stay in your sandbox.")
 
 INSTRUCTIONS = """## Tools and execution
 Call the supplied tools directly. Their results contain text and independent images; use the images
@@ -111,19 +127,43 @@ CALIBRATED_OBSERVATION_INSTRUCTIONS = """Your observation contract supplies RGB,
 LEGACY_OBSERVATION_INSTRUCTIONS = """Your observation contract is RGB, measured arm joints and link6 poses, and your gripper command history. Static robot structure is separately supplied by robot_information; it does not supply current base or camera calibration. Exact camera intrinsics, extrinsics, hand-eye transforms, simulator scene state, contact truth and scoring internals are unavailable. Do not assume metric depth or invent calibration; use visible evidence and report uncertainty."""
 
 
-def instructions(observation_contract, handoff_text, *, source_root=None, operation_memory=True):
-    execution = INSTRUCTIONS
+def instructions(observation_contract, handoff_text, *, source_root=None, operation_memory=True,
+                 task=TASK_INSTRUCTIONS, execution=INSTRUCTIONS, harness_source=True, package_install=True,
+                 episode_memory=False):
+    """The startup contract: task, planning, execution, observation contract and handoff policy sections.
+
+    ``source_root``: None in the agent sandbox (the published source is mounted at /harness), else the host path of
+    the staged copy (no OS sandbox). ``task`` and ``execution`` replace TASK_INSTRUCTIONS and the shared
+    tools/motion/feedback/programs sections for a backend with its own execution contract (RoboCasa:
+    cortex/context/robocasa_guidance; RoboColiseum: runtime/actions/robocoliseum.instructions with its robocoliseum.*
+    paragraphs); a replacement keeps SANDBOX_INSTRUCTIONS and OPERATION_MEMORY_INSTRUCTIONS verbatim, so the shell
+    sentence and the memory section follow the run as in the shared text. ``harness_source``: False when the backend
+    publishes no Harness source to the actor; neither text then points to one. ``package_install``: False when the
+    sandbox has no package proxy (``features.sandbox_package_egress=false``); the sandbox text then says so.
+    ``episode_memory``: the run's operation memory is the episode's own (the compliance profile); the memory section
+    then says so (EPISODE_MEMORY_INSTRUCTIONS) instead of offering cross-task experience. ``handoff_text`` None leaves
+    out the handoff section (a backend without cross-arm handoff). Defaults keep the historical text.
+    """
     if source_root is not None:
         execution = execution.replace(SANDBOX_INSTRUCTIONS,
             "Use native shell and file tools for computation, files and memory in your working directory.\n"
-            f"Read the public Harness implementation under {source_root}.\n"
-            "Code runs without OS sandbox isolation. Web search is disabled.\n")
+            + (f"Read the public Harness implementation under {source_root}.\n" if harness_source else "")
+            + "Code runs without OS sandbox isolation. Web search is disabled.\n")
+    else:
+        sandbox = SANDBOX_INSTRUCTIONS
+        if not harness_source:
+            sandbox = sandbox.replace(HARNESS_SOURCE_SENTENCE, "")
+        if not package_install:
+            sandbox = sandbox.replace(PACKAGE_INSTALL_SENTENCE, NO_PACKAGE_INSTALL_SENTENCE)
+        execution = execution.replace(SANDBOX_INSTRUCTIONS, sandbox)
     if not operation_memory:
         # Only when the operation_memory tool is disabled.
         execution = execution.replace(OPERATION_MEMORY_INSTRUCTIONS, "\n")
-    return (TASK_INSTRUCTIONS + "\n## Task plan and current concerns\n" + PLANNING_INSTRUCTIONS
-            + "\n\n" + execution + "\n## Observation contract\n" + observation_contract
-            + "\n\n## Run handoff policy\n" + handoff_text)
+    elif episode_memory:
+        execution = execution.replace(OPERATION_MEMORY_INSTRUCTIONS, EPISODE_MEMORY_INSTRUCTIONS)
+    text = (task + "\n## Task plan and current concerns\n" + PLANNING_INSTRUCTIONS
+            + "\n\n" + execution + "\n## Observation contract\n" + observation_contract)
+    return text if handoff_text is None else text + "\n\n## Run handoff policy\n" + handoff_text
 
 
 OPERATION_NOTES = """Reusable operation experience: select only the rows that matter now and reselect them when

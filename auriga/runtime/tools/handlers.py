@@ -235,10 +235,44 @@ def scene3d_query(runtime, args, correlation):
                         data_projection='geometry_result')
 
 
+def _environment(runtime):
+    return getattr(getattr(getattr(runtime, 'config', None), 'backend', None), 'environment', None)
+
+
+def _robocoliseum(runtime):
+    """backend.environment='robocoliseum': its own settings (robocoliseum.geometry_contract, contact_geometry) apply."""
+    return _environment(runtime) == 'robocoliseum'
+
+
+def _per_robot_frames(runtime):
+    """Robots report their own calibrated frames (robot/backends/factory.per_robot_frames)."""
+    from ...robot.backends.factory import per_robot_frames
+    return per_robot_frames(_environment(runtime))
+
+
+def _env_origin_help(result):
+    """The owner's help (robot/model/geometry.py) for a run whose frame is env_origin, rewritten in place."""
+    result['frame_id'] = 'env_origin'
+    result['common'] = ("Set kind, camera_id and observation_id (or observation_ids). "
+                        "Pixels are [u,v] in the original image.")
+    result['requests']['triangulate'] = (
+        "observation_ids:[id_a,id_b], camera_id, camera_id_b (optional), pixels_a:[[u,v],...], pixels_b:[[u,v],...]; "
+        "returns value.points_m in env_origin, matched by accepted_indices, with quality diagnostics (no further camera "
+        "transform). Same observation can use two cameras. Temporal views require static_scene_assumption:true. "
+        "Without pixels uses RGB sparse tracking, optionally roi:[x,y,w,h]")
+    result.pop('relative_coordinates', None)
+    return result
+
+
+def _geometry_contract(runtime):
+    """robocoliseum.geometry_contract; auriga/robot/backends/robocoliseum/base_contract.py."""
+    return _robocoliseum(runtime) and bool(getattr(getattr(runtime.config, 'robocoliseum', None), 'geometry_contract', False))
+
+
 def geometry_query(runtime, args, correlation):
     req = args['request']
     if isinstance(req.get('queries'), list) and req.get('kind') in (None, 'batch'):
-        batch_results, extra_images = [], []
+        batch_results, extra_images, frames = [], [], []
         _kind_aliases = {'ray': 'pixel_ray', 'project': 'project_points'}
         for item in req['queries']:
             sub_req = dict(item) if isinstance(item, dict) else {}
@@ -257,6 +291,7 @@ def geometry_query(runtime, args, correlation):
             sub_data = sub_resp.data if isinstance(sub_resp.data, dict) else {}
             batch_results.append({k: sub_data[k] for k in ('query_type', 'status', 'reason', 'value', 'assumptions')
                                   if k in sub_data})
+            frames.append(sub_data.get('frame_id'))
             for part in sub_resp.content:
                 if isinstance(part, dict) and part.get('type') in ('inputImage', 'input_image', 'image'):
                     extra_images.append(part)
@@ -283,6 +318,9 @@ def geometry_query(runtime, args, correlation):
             **({'assumptions': common_assumptions} if common_assumptions else {}),
             'value': {'count': len(batch_results), 'batch_results': batch_results},
         }
+        if _geometry_contract(runtime):
+            from ...robot.backends.robocoliseum.base_contract import batch_frame
+            batch_frame(result, frames, (runtime.capabilities or {}).get('frame_id'))
         content = [*ToolOutput(result, projection='geometry_result').content_parts(), *extra_images]
         return ToolResponse(content, data=result, data_projection='geometry_result')
     from ...perception.depth.depth_runtime import DEPTH_KINDS
@@ -302,6 +340,14 @@ def geometry_query(runtime, args, correlation):
     else:
         result = GeometryTools(runtime.scene, settings=runtime.image_settings).execute(
             {**req, **runtime.identity, 'schema_version': '0.1'})
+        if req.get('kind') == 'help' and not _per_robot_frames(runtime):
+            result = _env_origin_help(result)
+        if _geometry_contract(runtime):
+            from ...robot.backends.robocoliseum.base_contract import geometry_result
+            result = geometry_result(req, result, (runtime.capabilities or {}).get('frame_id'))
+    if _robocoliseum(runtime) and getattr(getattr(runtime.config, 'robocoliseum', None), 'contact_geometry', 'off') == 'registered':
+        from ...robot.backends.robocoliseum.contact_geometry import attach_gripper_relative  # G2 gripper_relative
+        result = attach_gripper_relative(runtime, req, result)
     content = ToolOutput(result, projection="geometry_result").content_parts()
     if isinstance(result.get('value'), dict) and result['value'].get('overlay_ref'):
         reference = result["value"]["overlay_ref"]

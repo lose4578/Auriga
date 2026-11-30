@@ -36,6 +36,8 @@ DENIALS = MappingProxyType({
     # request until an operator authorizes it.
     "transport_blocked": WireReply(409, "model transport blocked; manual review required"),
     "budget": WireReply(429, "episode model completion budget unavailable"),
+    # The episode is over (ModelRequestProxy.close_admission): no further model request of any thread.
+    "episode_closed": WireReply(409, "episode closed"),
 })
 # Native Responses error categories (code first, then type). Harness policy also retries
 # explicit temporary overloads; auth/configuration failures stay terminal.
@@ -54,6 +56,10 @@ FAILURE_CLASSIFICATION = MappingProxyType({
     "content_filter": "refusal", "content_policy": "refusal", "refusal": "refusal",
     "flex_unavailable": "flex_unavailable"})
 RETRYABLE_CLASSIFICATIONS = frozenset({"retryable", "stream", "rate_limit", "server_overloaded"})
+# Provider message (a relay that rejects it: HTTP 400 invalid_request_error) for a function_call item whose namespace the request does
+# not define: Codex local auto-compaction keeps tool_search discoveries and calls of deferred tools but declares no
+# namespace. Read only by ``missing_namespace_rejection`` (relay namespace repair, ``model.compaction_tool_namespaces``).
+MISSING_NAMESPACE_MESSAGE = "Missing namespace for function_call"
 _OUTPUT_ITEM_TYPES = ("function_call_output", "custom_tool_call_output")
 # Responses ``input`` item types that echo the model's own earlier output back (besides ``assistant``
 # messages): reasoning items and the model's tool calls. Their results (``_OUTPUT_ITEM_TYPES``) are client
@@ -372,6 +378,36 @@ class OpenAIResponsesWire(WireAdapter):
                     classification=category, retryable=category in RETRYABLE_CLASSIFICATIONS,
                     retry_after_s=delay)
 
+    def missing_namespace_rejection(self, raw):
+        """True when an upstream HTTP 400 body ``raw`` (bytes) carries ``MISSING_NAMESPACE_MESSAGE`` in its error
+        message: a JSON ``{"error": {...}}`` document (such a relay sends it unframed even under ``text/event-stream``) or
+        SSE ``error`` / ``response.failed`` events carrying such an error. Pure; malformed bodies are False and the
+        provider message is never returned (the relay records only that the rejection matched)."""
+        def matches(value):
+            if not isinstance(value, dict):
+                return False
+            if isinstance(value.get("response"), dict):
+                value = value["response"]
+            detail = value.get("error") if isinstance(value.get("error"), dict) else value
+            message = detail.get("message")
+            return isinstance(message, str) and MISSING_NAMESPACE_MESSAGE in message
+        try:
+            text = bytes(raw).decode()
+        except (UnicodeDecodeError, TypeError, ValueError):
+            return False
+        candidates = []
+        try:
+            candidates.append(json.loads(text))
+        except (ValueError, RecursionError):
+            for block in text.replace("\r\n", "\n").split("\n\n"):
+                data = "\n".join(line[5:].lstrip(" ") for line in block.splitlines() if line.startswith("data:"))
+                if data and data != "[DONE]":
+                    try:
+                        candidates.append(json.loads(data))
+                    except (ValueError, RecursionError):
+                        pass
+        return any(matches(value) for value in candidates)
+
     def classify_http_failure(self, status, headers, body, *, policy):
         error = Exception("provider HTTP failure")
         error.status_code = status
@@ -416,7 +452,7 @@ class OpenAIResponsesWire(WireAdapter):
         return WireReply((evidence or {}).get("http_status") or 502, headers={"Content-Type": "application/json"}, body=data)
 
     def denial(self, kind):
-        """codex: 409/409/429 standard error pages (unchanged). opencode: HTTP 400
+        """codex: 409/409/429 standard error pages (unchanged), 409 for ``episode_closed``. opencode: HTTP 400
         ``invalid_request_error`` JSON (one client attempt; 409/429 are retried by OpenCode)."""
         if self.client == "opencode":
             return WireReply(400, headers=OPENCODE_ERROR_HEADERS, body=_openai_error(OPENCODE_DENIAL_MESSAGES[kind]))

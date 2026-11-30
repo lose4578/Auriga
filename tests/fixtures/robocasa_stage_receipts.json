@@ -1,0 +1,406 @@
+{
+ "receipts": {
+  "execute": {
+   "completed_stages": 3,
+   "finger_opening_m": 0.03,
+   "stages": [
+    {
+     "effective_params": {
+      "backoff_m": 0.03,
+      "grip_target": "object",
+      "lift_m": 0.08,
+      "max_approach_shortfall_m": 0.02,
+      "pregrasp_m": 0.08
+     },
+     "effective_tolerances": {
+      "lift_position_m": 0.024,
+      "position_m": 0.012,
+      "rotation_rad": 0.12
+     },
+     "grasp_width_m": 0.03,
+     "holding_likely": true,
+     "index": 0,
+     "kind": "grasp",
+     "ok": true,
+     "reason": null,
+     "steps": [
+      {
+       "command": "open",
+       "ok": true,
+       "step": "open"
+      },
+      {
+       "ok": true,
+       "reason": null,
+       "step": "pregrasp",
+       "travelled_m": 0.05
+      },
+      {
+       "ok": true,
+       "reason": null,
+       "step": "approach",
+       "travelled_m": 0.05
+      },
+      {
+       "command": "close",
+       "ok": true,
+       "step": "close"
+      },
+      {
+       "ok": true,
+       "reason": null,
+       "step": "lift",
+       "travelled_m": 0.05
+      }
+     ],
+     "transit": {
+      "mode": "direct",
+      "via_m": []
+     }
+    },
+    {
+     "carry_check": {
+      "ok": true
+     },
+     "effective_tolerances": {
+      "position_m": 0.06,
+      "yaw_rad": 0.1
+     },
+     "index": 1,
+     "kind": "base",
+     "ok": true,
+     "reason": null,
+     "tuck": {
+      "applied": true,
+      "enabled": true,
+      "ok": true,
+      "radius_m": 0.38,
+      "raise_m": 0.04,
+      "travelled_m": 0.1
+     }
+    },
+    {
+     "effective_params": {
+      "backoff_m": 0.03,
+      "min_progress_fraction": 0.5
+     },
+     "effective_tolerances": {
+      "position_m": 0.012,
+      "rotation_rad": 0.12
+     },
+     "index": 2,
+     "kind": "line",
+     "ok": true,
+     "reason": null,
+     "travelled_m": 0.05
+    }
+   ],
+   "status": "completed",
+   "tcp_position_m": [
+    1.0,
+    0.0,
+    1.0
+   ],
+   "tcp_quaternion_xyzw": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  "preflight": {
+   "assumed_body_pose": {
+    "base_xy": [
+     0.0,
+     0.0
+    ],
+    "base_yaw_rad": 0.0,
+    "source": "live"
+   },
+   "collision_scope": "kinematic reachability only; fixtures and objects are not modelled",
+   "ik_accept": {
+    "position_m": 0.03,
+    "rotation_rad": 0.2
+   },
+   "physics_advanced": false,
+   "stages": [
+    {
+     "blocking": [],
+     "checks": [
+      {
+       "ik_position_error_m": 0.0,
+       "ik_rotation_error_rad": 0.0,
+       "reachable": true,
+       "target": "move"
+      }
+     ],
+     "effective_tolerances": {
+      "position_m": 0.012,
+      "rotation_rad": 0.12
+     },
+     "index": 0,
+     "kind": "move",
+     "reachable": true
+    },
+    {
+     "blocking": [],
+     "checks": [
+      {
+       "ik_position_error_m": 0.0,
+       "ik_rotation_error_rad": 0.0,
+       "reachable": true,
+       "target": "pregrasp"
+      },
+      {
+       "ik_position_error_m": 0.0,
+       "ik_rotation_error_rad": 0.0,
+       "reachable": true,
+       "target": "approach"
+      },
+      {
+       "ik_position_error_m": 0.0,
+       "ik_rotation_error_rad": 0.0,
+       "reachable": true,
+       "target": "lift"
+      }
+     ],
+     "effective_tolerances": {
+      "lift_position_m": 0.024,
+      "position_m": 0.012,
+      "rotation_rad": 0.12
+     },
+     "index": 1,
+     "kind": "grasp",
+     "reachable": true,
+     "transit": {
+      "mode": "direct",
+      "via_m": []
+     }
+    }
+   ],
+   "status": "planned"
+  },
+  "preview": {
+   "assumed_body_pose": {
+    "base_xy": [
+     0.5,
+     0.0
+    ],
+    "base_yaw_rad": 0.0,
+    "grip_site_m": [
+     1.0,
+     0.0,
+     1.0
+    ],
+    "source": "predicted after the program's base/torso stages",
+    "torso_height_m": 0.0
+   },
+   "collision_scope": "kinematic reachability only; fixtures and objects are not modelled",
+   "ik_accept": {
+    "position_m": 0.03,
+    "rotation_rad": 0.2
+   },
+   "physics_advanced": false,
+   "stages": [
+    {
+     "body_pose": {
+      "base_xy": [
+       0.0,
+       0.0
+      ],
+      "base_yaw_rad": 0.0,
+      "grip_site_m": [
+       0.5,
+       0.0,
+       1.0
+      ],
+      "predicted": true,
+      "torso_height_m": 0.0
+     },
+     "checks": [],
+     "effective_tolerances": {
+      "position_m": 0.01
+     },
+     "index": 0,
+     "kind": "torso",
+     "reachable": null
+    },
+    {
+     "body_pose": {
+      "base_xy": [
+       0.5,
+       0.0
+      ],
+      "base_yaw_rad": 0.0,
+      "grip_site_m": [
+       1.0,
+       0.0,
+       1.0
+      ],
+      "predicted": true,
+      "torso_height_m": 0.0
+     },
+     "checks": [],
+     "effective_tolerances": {
+      "position_m": 0.06,
+      "yaw_rad": 0.1
+     },
+     "index": 1,
+     "kind": "base",
+     "reachable": null
+    },
+    {
+     "body_pose": {
+      "base_xy": [
+       0.5,
+       0.0
+      ],
+      "base_yaw_rad": 0.0,
+      "grip_site_m": [
+       1.0,
+       0.0,
+       1.0
+      ],
+      "predicted": true,
+      "torso_height_m": 0.0
+     },
+     "checks": [
+      {
+       "ik_position_error_m": 0.0,
+       "ik_rotation_error_rad": 0.0,
+       "reachable": true,
+       "target": "move_relative"
+      }
+     ],
+     "effective_tolerances": {
+      "position_m": 0.012,
+      "rotation_rad": 0.12
+     },
+     "index": 2,
+     "kind": "move_relative",
+     "reachable": true
+    },
+    {
+     "body_pose": {
+      "base_xy": [
+       0.5,
+       0.0
+      ],
+      "base_yaw_rad": 0.0,
+      "grip_site_m": [
+       1.0,
+       0.0,
+       1.0
+      ],
+      "predicted": true,
+      "torso_height_m": 0.0
+     },
+     "checks": [
+      {
+       "ik_position_error_m": 0.0,
+       "ik_rotation_error_rad": 0.0,
+       "reachable": true,
+       "target": "pregrasp"
+      },
+      {
+       "ik_position_error_m": 0.0,
+       "ik_rotation_error_rad": 0.0,
+       "reachable": true,
+       "target": "approach"
+      },
+      {
+       "ik_position_error_m": 0.0,
+       "ik_rotation_error_rad": 0.0,
+       "reachable": true,
+       "target": "lift"
+      }
+     ],
+     "effective_tolerances": {
+      "lift_position_m": 0.024,
+      "position_m": 0.012,
+      "rotation_rad": 0.12
+     },
+     "index": 3,
+     "kind": "grasp",
+     "reachable": true,
+     "transit": {
+      "mode": "auto",
+      "via_m": []
+     }
+    },
+    {
+     "body_pose": {
+      "base_xy": [
+       0.5,
+       0.0
+      ],
+      "base_yaw_rad": 0.0,
+      "grip_site_m": [
+       1.0,
+       0.0,
+       1.0
+      ],
+      "predicted": true,
+      "torso_height_m": 0.0
+     },
+     "checks": [
+      {
+       "ik_position_error_m": 0.0,
+       "ik_rotation_error_rad": 0.0,
+       "reachable": true,
+       "target": "twist_24deg"
+      }
+     ],
+     "effective_tolerances": {
+      "position_m": 0.012,
+      "rotation_rad": 0.12
+     },
+     "index": 4,
+     "kind": "twist",
+     "reachable": true
+    }
+   ],
+   "status": "planned"
+  },
+  "unreachable": {
+   "completed_stages": 0,
+   "failed_stage": 0,
+   "ik_accept": {
+    "position_m": 0.03,
+    "rotation_rad": 0.2
+   },
+   "physics_advanced": false,
+   "reason": "preflight_target_unreachable",
+   "stages": [
+    {
+     "checks": [
+      {
+       "ik_position_error_m": 0.2,
+       "ik_rotation_error_rad": 0.0,
+       "reachable": false,
+       "target": "pregrasp"
+      },
+      {
+       "ik_position_error_m": 0.2,
+       "ik_rotation_error_rad": 0.0,
+       "reachable": false,
+       "target": "approach"
+      },
+      {
+       "ik_position_error_m": 0.2,
+       "ik_rotation_error_rad": 0.0,
+       "reachable": false,
+       "target": "lift"
+      }
+     ],
+     "index": 0,
+     "kind": "grasp",
+     "ok": false,
+     "reason": "target_unreachable"
+    }
+   ],
+   "status": "failed"
+  }
+ },
+ "source": "StageRunner preview/preflight/execute reference from tests/test_robocasa_clearance.stage_scenario"
+}

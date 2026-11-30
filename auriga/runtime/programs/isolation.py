@@ -48,8 +48,11 @@ def restrict_program_syscalls(*, deny_socket_creation=False, bounded_program=Fal
             for name in ("socket", "socketpair", "connect", "socketcall", "io_uring_setup", "io_uring_enter", "io_uring_register"):
                 rule(name)
         if bounded_program:
+            # unshare/setns: a host whose seccomp profile admits user namespaces (the agent sandbox needs them) would
+            # otherwise let a program enter a nested user namespace.
             for name in ("fork", "vfork", "kill", "tkill", "tgkill", "rt_sigqueueinfo", "rt_tgsigqueueinfo",
-                         "pidfd_send_signal", "ptrace", "process_vm_readv", "process_vm_writev", "pidfd_getfd"):
+                         "pidfd_send_signal", "ptrace", "process_vm_readv", "process_vm_writev", "pidfd_getfd",
+                         "unshare", "setns"):
                 rule(name)
             # glibc falls back to clone only on ENOSYS; the clone rule permits pthreads.
             rule("clone3", 0x00050000 | errno.ENOSYS)
@@ -59,6 +62,35 @@ def restrict_program_syscalls(*, deny_socket_creation=False, bounded_program=Fal
             raise OSError(-result, "seccomp filter load failed")
     finally:
         seccomp.seccomp_release(context)
+
+
+def landlock_abi():
+    """Landlock ABI version of the running kernel; 0 when the kernel has none (absent, disabled or blocked).
+
+    The version query (``landlock_create_ruleset(NULL, 0, LANDLOCK_CREATE_RULESET_VERSION)``) restricts nothing.
+    """
+    return max(ctypes.CDLL(None, use_errno=True).syscall(CREATE_RULESET, 0, 0, 1), 0)
+
+
+# Effective network isolation of a launch (program_network_isolation), recorded with the program's policy.
+LANDLOCK_TCP_AND_SECCOMP_SOCKETS = "landlock_tcp_and_seccomp_socket_denial"
+LANDLOCK_TCP = "landlock_tcp"
+SECCOMP_SOCKETS = "seccomp_socket_denial"
+NO_NETWORK_ISOLATION = "none"
+
+
+def program_network_isolation(tcp_ports, deny_socket_creation, abi):
+    """``(tcp_ports for restrict, mode)`` of a launch on a kernel whose Landlock ABI is ``abi``.
+
+    Landlock TCP rules need ABI 4 (Linux 6.7). An empty TCP allowlist only denies every TCP connection, which the
+    seccomp filter already guarantees when ``deny_socket_creation`` refuses socket, socketpair and connect; on
+    ABI < 4 that allowlist is dropped (``None``, mode ``seccomp_socket_denial``) instead of failing every program.
+    Any other allowlist is returned unchanged, so ``restrict`` still refuses it below ABI 4. ``mode`` names what
+    denies TCP: ``landlock_tcp_and_seccomp_socket_denial``, ``landlock_tcp``, ``seccomp_socket_denial`` or ``none``.
+    """
+    if tcp_ports is None or (not list(tcp_ports) and deny_socket_creation and abi < 4):
+        return None, SECCOMP_SOCKETS if deny_socket_creation else NO_NETWORK_ISOLATION
+    return list(tcp_ports), LANDLOCK_TCP_AND_SECCOMP_SOCKETS if deny_socket_creation else LANDLOCK_TCP
 
 
 def restrict(read_paths, write_paths, socket_paths=(), tcp_ports=None):
@@ -129,7 +161,9 @@ def launch():
     if spec.get("sandbox_enabled", True):
         if platform.machine() not in ("x86_64", "aarch64"):
             raise RuntimeError("unsupported_landlock_architecture")
-        restrict(spec["read_paths"], spec["write_paths"], spec.get("socket_paths", []), spec.get("tcp_ports"))
+        tcp_ports, _ = program_network_isolation(spec.get("tcp_ports"), spec.get("deny_socket_creation", False),
+                                                 landlock_abi())
+        restrict(spec["read_paths"], spec["write_paths"], spec.get("socket_paths", []), tcp_ports)
         restrict_program_syscalls(deny_socket_creation=spec.get("deny_socket_creation", False), bounded_program=spec.get("bounded_program", False))
     if spec.get("bounded_program"):
         os.chdir(spec["env"]["HOME"])

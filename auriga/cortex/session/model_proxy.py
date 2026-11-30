@@ -23,6 +23,7 @@ import subprocess
 import sys
 import threading
 import time
+from types import SimpleNamespace
 from typing import NamedTuple
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -51,6 +52,11 @@ DEFAULT_MAX_RETRIES = 12  # Pinned RoboProbe joint-policy default; excludes the 
 RETRY_POLICY = "bounded_harness_retry_after_explicit_retryable_provider_error"
 TRANSPORT_RECOVERY_KEYS = frozenset(("max_rounds", "initial_delay_s", "backoff_multiplier", "max_delay_s",
                                      "max_episode_delay_s", "transport_incomplete"))
+# Failure classification of an HTTP 503 configuration error when ``http_503_provider_unavailable`` is set.
+PROVIDER_UNAVAILABLE = "provider_unavailable"
+# ``ModelRequestProxy(max_requests=...)`` default: ``core.config.DEFAULT_MAX_COMPLETED_RESPONSES``, resolved in the
+# constructor (the --http-worker script never imports the config); ``None`` means no cap (model.max_completed_responses null).
+DEFAULT_REQUEST_BUDGET = object()
 MIN_TRIM_IMAGE_LIMIT = 24
 MAX_CLIENT_BODY_BYTES = 128 * 1024 * 1024  # declared client request body bound (bytes)
 # Seconds a refused request's declared body may take to arrive while the relay drains it before
@@ -152,6 +158,39 @@ def _terminal_sse_type(block):
     return _RESPONSES.terminal_sse_type(block)
 
 
+def _sse_data_type(block):
+    """Diagnostics only (transport_evidence): the data ``type`` of one SSE block, ``"[DONE]"`` for the marker.
+    Never decides a terminal; that is ``wire.terminal_sse_type``."""
+    data = b"\n".join(line[5:].lstrip(b" ") for line in block.splitlines() if line.startswith(b"data:"))
+    if data == b"[DONE]":
+        return "[DONE]"  # Diagnostic marker only; never an authoritative terminal.
+    if not data:
+        return None
+    try:
+        value = json.loads(data)
+    except (ValueError, UnicodeDecodeError):
+        return None
+    event_type = value.get("type") if isinstance(value, dict) else None
+    return event_type if isinstance(event_type, str) else None
+
+
+def _response_framing(response):
+    """Private framing facts only; never copy response/auth headers wholesale."""
+    return {name: str(response.getheader(header))[:256] if response.getheader(header) is not None else None
+            for name, header in (("content_type", "Content-Type"), ("transfer_encoding", "Transfer-Encoding"),
+                                 ("response_connection", "Connection"))}
+
+
+def _record_sse_type(counts, event_type):
+    # Types are protocol metadata. Bound both their labels and cardinality;
+    # arbitrary JSON text, model output and reasoning never enter diagnostics.
+    label = event_type if (isinstance(event_type, str)
+                          and re.fullmatch(r"[A-Za-z0-9_.-]{1,96}", event_type)) else "untyped"
+    if label not in counts and len(counts) >= 63:
+        label = "other"
+    counts[label] = counts.get(label, 0) + 1
+
+
 def _terminal_sse_block(block):
     """Compatibility delegate: a Responses terminal SSE block (used by ``reference_api``)."""
     return _RESPONSES.terminal_sse_type(block) is not None
@@ -176,6 +215,7 @@ class _InProcessAttempt:
     def __init__(self):
         self.lock = threading.Lock()
         self.conn = None
+        self.read_socket = None
         self.killed = False
         self.done = threading.Event()
         self.returncode = None
@@ -183,17 +223,49 @@ class _InProcessAttempt:
     def set_connection(self, conn):
         with self.lock:
             self.conn = conn
+            if conn is None and self.read_socket is not None:
+                # Release this attempt's duplicate before the HTTP connection
+                # can enter the pool and belong to a different request.
+                self.read_socket.close()
+                self.read_socket = None
             if self.killed and conn is not None:
                 self._force_close(conn)
+
+    def own_read_socket(self, conn):
+        """Retain cancellation ownership across HTTPResponse's socket handoff.
+
+        For Connection: close, getresponse() clears conn.sock while its buffered
+        HTTPResponse still owns the descriptor. A duplicate lets cancellation
+        shutdown that exact socket without depending on HTTPResponse internals.
+        """
+        with self.lock:
+            sock = getattr(conn, "sock", None)
+            if sock is None:
+                raise ConnectionError("upstream_socket_unavailable_after_connect")
+            if self.read_socket is not None:
+                raise RuntimeError("attempt_already_owns_read_socket")
+            # SSLSocket.dup() is intentionally unsupported. Duplicate only its
+            # transport descriptor: shutdown is below TLS and reads stay on the
+            # original socket/HTTPResponse throughout the request.
+            self.read_socket = socket.fromfd(sock.fileno(), sock.family, sock.type, sock.proto)
+            if self.killed:
+                self._shutdown_socket(self.read_socket)
+                self.read_socket.close()
+                self.read_socket = None
+                self._force_close(conn)
+
+    @staticmethod
+    def _shutdown_socket(sock):
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
 
     @staticmethod
     def _force_close(conn):
         sock = getattr(conn, "sock", None)
         if sock is not None:
-            try:
-                sock.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
+            _InProcessAttempt._shutdown_socket(sock)
         try:
             conn.close()
         except OSError:
@@ -203,6 +275,10 @@ class _InProcessAttempt:
         with self.lock:
             self.killed = True
             conn, self.conn = self.conn, None
+            read_socket, self.read_socket = self.read_socket, None
+        if read_socket is not None:
+            self._shutdown_socket(read_socket)
+            read_socket.close()
         if conn is not None:
             self._force_close(conn)
 
@@ -227,6 +303,7 @@ def _http_worker():
     """
     payload = json.load(sys.stdin)
     wire = wire_from_name(payload.get("wire", OpenAIResponsesWire.name), client=payload.get("client"))
+    evidence = payload.get("transport_evidence") is True
     started = time.monotonic()
     def event(kind, **fields):
         print(json.dumps(dict(kind=kind, wall_time=time.time(), elapsed_s=time.monotonic()-started, **fields)), flush=True)
@@ -234,9 +311,12 @@ def _http_worker():
     connection_type = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
     connection = connection_type(url.hostname, url.port, timeout=None)
     body = base64.b64decode(payload["body"])
-    phase, incoming, first_byte = "connecting_upstream", 0, None
+    phase, incoming, first_byte, last_byte = "connecting_upstream", 0, None, None
     response = None
     raw = bytearray()
+    framing = dict(content_type=None, transfer_encoding=None, response_connection=None)
+    terminal_seen, terminal_type, event_counts = False, None, {}
+    pending, done_markers = b"", 0
     try:
         event("model_attempt_phase", phase=phase)
         connection.connect()
@@ -248,28 +328,34 @@ def _http_worker():
         phase = "awaiting_response_headers"
         event("model_attempt_phase", phase=phase)
         response = connection.getresponse()
-        event("model_response_headers", http_status=response.status)
+        framing = _response_framing(response)
+        event("model_response_headers", http_status=response.status, **(framing if evidence else {}))
         phase = "streaming_response"
         event("model_attempt_phase", phase=phase)
-        pending, terminal_seen = b"", False
         while chunk := response.read1(65536):
+            last_byte = time.monotonic()-started
             event("model_response_bytes_received")
             raw.extend(chunk)
             incoming += len(chunk)
             if first_byte is None:
-                first_byte = time.monotonic()-started
+                first_byte = last_byte
                 event("model_response_first_byte")
             pending += chunk
             while match := re.search(br"\r?\n\r?\n", pending):
                 block, pending = pending[:match.start()], pending[match.end():]
-                if wire.terminal_sse_type(block) is not None:
+                if evidence:
+                    event_type = _sse_data_type(block)
+                    done_markers += int(event_type == "[DONE]")
+                    _record_sse_type(event_counts, event_type)
+                if (found := wire.terminal_sse_type(block)) is not None:
                     terminal_seen = True
+                    terminal_type = found
                     if pending:
                         del raw[-len(pending):]
                     break
             if terminal_seen:
                 # A complete SSE terminal, not HTTP EOF, ends a Responses stream.
-                event("model_response_terminal_received")
+                event("model_response_terminal_received", **({"terminal_type": terminal_type} if evidence else {}))
                 break
         if not terminal_seen and response.length not in (None, 0):
             raise http.client.IncompleteRead(b"", response.length)
@@ -281,7 +367,223 @@ def _http_worker():
                       headers=dict(response.getheaders()) if response is not None else {})
     finally:
         connection.close()
+    if evidence:
+        result["transport_metadata"] = dict(**framing, last_upstream_byte_s=last_byte,
+            sse_terminal_seen=terminal_seen, sse_terminal_type=terminal_type, sse_event_counts=event_counts,
+            sse_done_markers=done_markers, sse_pending_bytes=len(pending))
     print(json.dumps(dict(result=result, incoming_bytes=incoming, first_upstream_byte_s=first_byte)), flush=True)
+
+
+# HTTP statuses that count as a failure of the route (model.route_failover), with transport errors. 429 counts too:
+# sustained rate limiting on the current route leaves the episode answering keepalive holds (2026-11-24 primary).
+ROUTE_FAILURE_STATUS = frozenset({401, 403, 404, 408, 429})
+
+
+class RouteFailover:
+    """In-episode model-route failover (``model.route_failover``; iteration 2, F1).
+
+    ``config``: ``routes`` (list of ``{"name", "url", "headers"}``: the alternates after the primary upstream, each
+    with its own auth headers, never recorded), ``failures`` (consecutive failed attempts on the current route that
+    switch it, across calls; default 2), ``primary_name`` (label of the primary upstream), ``start`` (index into
+    primary + alternates of the first route; the hosted agent passes the first alternate its own probes found serving
+    while its breaker says the primary is down; the routes before ``start`` begin as down), ``probe_interval_s``
+    (while any route is down, a background probe of each down route every this many s; default 600), ``probe``
+    (callable(url, headers) -> {"ok": True|False|None}; default: the Responses ping of
+    ``apps/robocoliseum_hosted/route_health.responses_probe`` with ``model`` and ``effort``) and ``retry_delay_cap_s``
+    (upper bound of the wait before a same-route retry, so a long Retry-After does not delay the switch; default 5).
+
+    A failure counts when it is a transport failure (connect, incomplete stream or response) or an HTTP status of
+    ``ROUTE_FAILURE_STATUS`` or >= 500, and only against the route the failed attempt was sent to (``route_index`` of
+    the call state): an attempt sent before a switch that fails afterwards is resent on the current route at once and
+    counts against nothing. ``failures`` consecutive ones mark the current route down and switch to the next route in
+    order that is not down; when every other route is down the episode stays where it is (the caller's same-route
+    retry and transport recovery apply as without failover; ``model_route_switch_skipped`` once per such spell). A
+    down route comes back when one of its probes is served (``ok`` True) or when it serves an attempt; a served probe
+    of the primary switches back to it, a served probe of another route switches to it only while the current route
+    is down. Every switch is a ``model_route_switched`` event (from, to, reason, HTTP status, logical call); probes
+    are ``model_route_probe`` events. No key, header or URL is recorded.
+    """
+
+    def __init__(self, proxy, config):
+        self.proxy = proxy
+        alternates = list(config.get("routes") or ())
+        if not alternates:
+            raise ValueError("route_failover_requires_routes")
+        self.routes = [dict(name=str(config.get("primary_name") or "primary"), url=proxy.upstream_url,
+                            headers=proxy._upstream_auth_headers)]
+        for route in alternates:
+            url = urlsplit(str(route.get("url") or ""))
+            if url.scheme not in ("http", "https") or not url.hostname or url.username or url.password or url.query:
+                raise ValueError("route_failover_route_requires_http_base_url_without_credentials")
+            self.routes.append(dict(name=str(route["name"]), url=str(route["url"]).rstrip("/"),
+                                    headers=upstream_auth_headers_copy(route.get("headers"))))
+        names = [route["name"] for route in self.routes]
+        if len(set(names)) != len(names):
+            raise ValueError("route_failover_route_names_must_be_unique")
+        self.failures = int(config.get("failures", 2))
+        if self.failures < 1:
+            raise ValueError("route_failover_failures_must_be_positive")
+        start = int(config.get("start", 0))
+        if not 0 <= start < len(self.routes):
+            raise ValueError("route_failover_start_out_of_range")
+        self.index, self.consecutive, self.consecutive_at_switch = start, 0, 0
+        # Routes known down (index -> reason): set by `failures` consecutive failures (or, for the routes before
+        # `start`, by the launch), cleared by a served probe or a served attempt.
+        self.down = {index: "start_route" for index in range(start)}
+        self.served = [0] * len(self.routes)     # completed attempts per route (the hosted breaker reads them)
+        self.all_down_noted = False
+        self.last_switch = None
+        self.probe_interval_s = float(config.get("probe_interval_s", 600.))
+        self.retry_delay_cap_s = float(config.get("retry_delay_cap_s", 5.))
+        self.model, self.effort = config.get("model"), config.get("effort")
+        self.probe = config.get("probe") or self._responses_probe
+        self.switches = 0
+        self.lock = threading.Lock()
+        self.stopped = threading.Event()
+        self.wake = threading.Event()
+        self.thread = None
+        if start:
+            self._switched(0, start, "start_route")
+            self._start_probe()
+
+    @property
+    def name(self):
+        return self.routes[self.index]["name"]
+
+    def current(self, headers):
+        """(base URL, headers for this attempt, route name, route index), all of one route."""
+        with self.lock:
+            index = self.index
+        route = self.routes[index]
+        if index == 0 and route["headers"] is None:
+            return route["url"], headers, route["name"], index
+        headers = {k: v for k, v in headers.items() if k.lower() not in CLIENT_AUTH_HEADERS}
+        headers.update(route["headers"] or {})
+        return route["url"], headers, route["name"], index
+
+    def succeeded(self, state):
+        """The attempt sent to ``state["route_index"]`` completed: that route serves."""
+        index = state.get("route_index", self.index)
+        with self.lock:
+            self.served[index] += 1
+            self.down.pop(index, None)
+            if index == self.index:
+                self.consecutive = 0
+                self.all_down_noted = False
+
+    @staticmethod
+    def route_failure(state, failure):
+        if state.get("connect_failure") or state.get("stream_incomplete"):
+            return True
+        evidence = state.get("failure_evidence") or {}
+        if evidence.get("classification") in ("transport_incomplete", "transport_connect_failed"):
+            return True
+        status = getattr(failure, "status", None) or evidence.get("http_status")
+        return type(status) is int and (status >= 500 or status in ROUTE_FAILURE_STATUS)
+
+    def failed(self, state, failure, same_route_retry=True):
+        """Count one failed attempt; True when the caller should resend at once on the (new) current route: the
+        route switched, or the attempt had gone to a route the episode already left. A route failure that no
+        same-route retry would follow (an incomplete stream) switches at once."""
+        if state["cancel"].is_set() or not self.route_failure(state, failure):
+            return False
+        evidence = state.get("failure_evidence") or {}
+        status = getattr(failure, "status", None) or evidence.get("http_status")
+        with self.lock:
+            index = state.get("route_index", self.index)
+            if index != self.index:
+                return True  # a stale attempt: its route was already left; nothing to count
+            self.consecutive += 1
+            if self.consecutive < self.failures and same_route_retry:
+                return False
+            self.down[index] = "consecutive_failures"
+            order = [(index + step) % len(self.routes) for step in range(1, len(self.routes))]
+            target = next((item for item in order if item not in self.down), None)
+            if target is None:
+                noted, self.all_down_noted = self.all_down_noted, True
+            else:
+                self.index = target
+                self.consecutive_at_switch, self.consecutive = self.consecutive, 0
+        if target is None:
+            if not noted:
+                self.proxy._record("model_route_switch_skipped", **state["identity"], from_route=self.routes[index]["name"],
+                                   reason="all_routes_down", failures=self.consecutive, http_status=status,
+                                   classification=evidence.get("classification"))
+            self._start_probe()
+            return False
+        self._switched(index, target, "consecutive_failures", identity=state["identity"],
+                       failures=self.consecutive_at_switch, http_status=status,
+                       classification=evidence.get("classification"))
+        self._start_probe()
+        return True
+
+    def _switched(self, previous, target, reason, identity=None, **fields):
+        fields.setdefault("http_status", None)
+        with self.lock:
+            self.switches += 1
+            self.last_switch = dict(from_route=self.routes[previous]["name"], to_route=self.routes[target]["name"],
+                                    reason=reason, http_status=fields["http_status"], wall_time=time.time())
+        self.proxy._record("model_route_switched", **(identity or {}), from_route=self.routes[previous]["name"],
+                           to_route=self.routes[target]["name"], reason=reason, **fields)
+
+    def retry_delay(self, delay):
+        return min(float(delay), self.retry_delay_cap_s)
+
+    def _start_probe(self):
+        with self.lock:
+            if self.thread is not None and self.thread.is_alive():
+                self.wake.set()
+                return
+            self.thread = threading.Thread(target=self._probe_loop, name="model-route-probe", daemon=True)
+            self.thread.start()
+
+    def _probe_loop(self):
+        while not self.stopped.is_set():
+            self.wake.clear()
+            if self.stopped.wait(self.probe_interval_s):
+                return
+            with self.lock:
+                pending = sorted(self.down)
+            if not pending:
+                return
+            for index in pending:
+                if self.stopped.is_set():
+                    return
+                route = self.routes[index]
+                try:
+                    result = dict(self.probe(route["url"], route["headers"] or {}))
+                except Exception as error:  # noqa: BLE001  (a probe bug is inconclusive)
+                    result = {"ok": None, "error": "probe_exception:" + type(error).__name__}
+                self.proxy._record("model_route_probe", route=route["name"], ok=result.get("ok"),
+                                   http_status=result.get("http_status"), error=result.get("error"))
+                if result.get("ok") is not True:
+                    continue
+                with self.lock:
+                    self.down.pop(index, None)
+                    previous = self.index
+                    back = index != previous and (index == 0 or previous in self.down)
+                    if back:
+                        self.index, self.consecutive, self.all_down_noted = index, 0, False
+                if back:
+                    self._switched(previous, index, "primary_probe_ok" if index == 0 else "route_probe_ok")
+
+    def _responses_probe(self, url, headers):
+        from ...apps.robocoliseum_hosted.route_health import responses_probe
+        token = (headers.get("Authorization") or "").removeprefix("Bearer ")
+        return responses_probe(url, token, self.model, self.effort, timeout_s=60.)
+
+    def stop(self):
+        self.stopped.set()
+        self.wake.set()
+
+    def record(self):
+        """The ``route_failover`` entry of the episode's ``runtime/model_requests`` state (route names and counts)."""
+        with self.lock:
+            return dict(route=self.name, primary=self.routes[0]["name"], routes=[route["name"] for route in self.routes],
+                        switches=self.switches, consecutive_failures=self.consecutive, failures=self.failures,
+                        down=[self.routes[index]["name"] for index in sorted(self.down)],
+                        served={route["name"]: count for route, count in zip(self.routes, self.served)},
+                        last_switch=None if self.last_switch is None else dict(self.last_switch))
 
 
 class ModelRequestProxy:
@@ -295,7 +597,56 @@ class ModelRequestProxy:
     on_context_discontinuity: optional callback ``(reason)`` called when the relay detects that the
         agent's model no longer holds context it was given (see "Continuity tracking"); default
         None (nothing is called, the relay-side effects still apply).
+    max_requests: delivered usable completions this relay admits (positive int, or None for no cap:
+        usage and attempts are still counted; default ``DEFAULT_MAX_COMPLETED_RESPONSES``, 180).
+        Sessions pass ``model.max_completed_responses`` minus the completions a resumed episode
+        already used.
+    model_aliases: ``{requested model: forwarded model}`` (``model.request_model_aliases``; default
+        None = no rewrite); ``codex`` client profile only, see "Model aliases".
+    http_503_provider_unavailable: ``model.http_503_provider_unavailable`` (bool, default False). True:
+        an upstream HTTP 503 whose provider error the wire maps to ``configuration_error`` (a relay
+        with no channel for the model answers 503 ``model_not_found``) is recorded as
+        ``PROVIDER_UNAVAILABLE`` and keeps the pinned status verdict of a 503 (retryable): the
+        immediate retries run, then the gated transport recovery waits and resends the same body.
+        False: the wire's verdict stands (no immediate retry, no recovery cooldown).
+    request_repair: ``callable(request) -> (request, receipt | None)`` (``model.compaction_tool_namespaces``:
+        ``CodexSession._repair_tool_namespaces``; default None = never); ``codex`` Responses wire
+        only, see "Namespace repair".
+    route_failover: ``RouteFailover`` config (``model.route_failover``; default None = the single
+        upstream); ``codex`` Responses wire only, and only actor-binding attempts switch routes.
+    transport_evidence: bool, default False (the c4ff16a events and transport: a stale pooled
+        keep-alive connection that fails while sending is reconnected and resent inside the same
+        attempt). True, the RoboColiseum relay: exactly one POST per counted attempt (that failure
+        fails the attempt, so the outer retry/recovery and the attempt counter see it) plus private
+        framing and SSE diagnostics (``connection_reused``, response framing, ``terminal_type``,
+        ``transport_metadata``, ``requested_stream``).
+    pinned_status_retry: bool, default False (the wire's verdict stands). True, the RoboColiseum
+        relay: an HTTP failure whose provider error the wire classifies ``configuration_error``
+        keeps the pinned classifier's retry verdict (408/429/5xx retryable, 4xx gateway codes), as
+        before the wire's ``configuration_error`` rule; ``codex`` Responses wire only.
     All other keywords are unchanged from earlier versions.
+
+    Namespace repair: every actor-binding ``/responses`` request is forwarded unchanged. Only when the
+    upstream answers one attempt with HTTP 400 whose error message is the wire's missing-namespace
+    rejection (``OpenAIResponsesWire.missing_namespace_rejection``) is the logical request, as it was
+    after ``request_context``, passed to ``request_repair``; a returned receipt means the repaired
+    request goes through the same egress steps (``request_projection``, model alias, service tier,
+    image trim) and is resent at once as the next attempt of the same logical call, at most once per
+    call and only while an immediate retry is left (``max_retries``). When that resend has an outcome,
+    ``model_request_tool_namespaces_repaired`` records the receipt, ``repair_count``,
+    ``http_status``, ``rejected_attempt_index``, ``retry_attempt_index``, ``retry_outcome``
+    (``completed``/``failed``/``cancelled``: the outcome of the repaired attempt itself; a later
+    immediate retry or recovery resend of the same logical call may still complete it) and
+    ``retry_error``; the provider message is never recorded. Other errors, a receipt of None and a failed resend take the normal failure path.
+
+    Model aliases: every generation request of the actor binding (Responses turns, helper threads
+    and ``/responses/compact``) whose ``model`` is a key of ``model_aliases`` is forwarded with the
+    mapped model instead; the body is re-encoded once and retries, recovery resends and image trims
+    keep the rewrite. From ``model_request_started`` on, the call's events carry
+    ``requested_model`` (the model the client asked for) and ``model_alias_to`` (the forwarded
+    one); the provider-reported model stays ``served_model`` of ``model_request_finished``. Named
+    bindings forward their own requests unchanged. Values are non-empty strings, never equal to
+    their key, and no target is also a key (``model_proxy_invalid_model_aliases``).
 
     Continuity tracking (design §4.3 and Revision 4 R4.3; only for adapters whose client profile is
     not ``codex``, so the Codex relay is unchanged): ``continuity`` is a ``ContinuityTracker``. Its
@@ -412,14 +763,51 @@ class ModelRequestProxy:
     # and bounds an unparseable-answer loop at 4 charged completions (1 + 3) instead of the whole budget.
     CONSUME_GUARD_MAX_IDLE_COMPLETIONS = 3
     SHUTDOWN_TERMINAL_GRACE_S = 2.0       # seconds close() waits for cancelled handlers' terminals
-    def __init__(self, upstream_url, *, max_requests=180, request_timeout_s=None, max_retries=None,
-                 on_event=None, on_limit=None, metrics_path=None, image_reuse=False,
+    def __init__(self, upstream_url, *, max_requests=DEFAULT_REQUEST_BUDGET, request_timeout_s=None,
+                 max_retries=None, on_event=None, on_limit=None, metrics_path=None, image_reuse=False,
                  image_trim=True, request_projection=None, upstream_auth_headers=None, request_context=None,
                  max_inline_images=0, transport_recovery=None, recovery_gate=None,
-                 wire=None, default_thread_id=None, on_context_discontinuity=None):
+                 wire=None, default_thread_id=None, on_context_discontinuity=None, model_aliases=None,
+                 http_503_provider_unavailable=False, request_repair=None, route_failover=None,
+                 transport_evidence=False, pinned_status_retry=False):
+        if max_requests is DEFAULT_REQUEST_BUDGET:
+            # Resolved here, not at import: the --http-worker script imports this module once per HTTP attempt.
+            from auriga.core.config import DEFAULT_MAX_COMPLETED_RESPONSES
+            max_requests = DEFAULT_MAX_COMPLETED_RESPONSES
         if wire is not None and not isinstance(wire, WireAdapter):
             raise ValueError("model_proxy_wire_requires_adapter")
         self.wire = OpenAIResponsesWire() if wire is None else wire
+        if model_aliases is not None and not isinstance(model_aliases, dict):
+            raise ValueError("model_proxy_invalid_model_aliases")
+        aliases = dict(model_aliases or {})
+        if any(type(source) is not str or type(target) is not str or not source or not target or source == target
+               for source, target in aliases.items()) or set(aliases) & set(aliases.values()):
+            raise ValueError("model_proxy_invalid_model_aliases")
+        if aliases and self.wire.client != CODEX_PROFILE_NAME:
+            raise ValueError("model_proxy_model_aliases_require_codex_profile")
+        self.model_aliases = aliases
+        if type(http_503_provider_unavailable) is not bool:
+            raise ValueError("model_proxy_http_503_provider_unavailable_requires_boolean")
+        self.http_503_provider_unavailable = http_503_provider_unavailable
+        if request_repair is not None and not callable(request_repair):
+            raise ValueError("model_proxy_request_repair_requires_callable")
+        if request_repair is not None and not (isinstance(self.wire, OpenAIResponsesWire)
+                                               and self.wire.client == CODEX_PROFILE_NAME):
+            raise ValueError("model_proxy_request_repair_requires_codex_responses_wire")
+        self.request_repair = request_repair
+        self.tool_namespace_repair_count = 0
+        if route_failover is not None and not (isinstance(self.wire, OpenAIResponsesWire)
+                                               and self.wire.client == CODEX_PROFILE_NAME):
+            raise ValueError("model_proxy_route_failover_requires_codex_responses_wire")
+        if type(transport_evidence) is not bool:
+            raise ValueError("model_proxy_transport_evidence_requires_boolean")
+        self.transport_evidence = transport_evidence
+        if type(pinned_status_retry) is not bool:
+            raise ValueError("model_proxy_pinned_status_retry_requires_boolean")
+        if pinned_status_retry and not (isinstance(self.wire, OpenAIResponsesWire)
+                                        and self.wire.client == CODEX_PROFILE_NAME):
+            raise ValueError("model_proxy_pinned_status_retry_requires_codex_responses_wire")
+        self.pinned_status_retry = pinned_status_retry
         if default_thread_id is not None and (not isinstance(default_thread_id, str) or not default_thread_id
                                               or len(default_thread_id) > 256 or "\n" in default_thread_id
                                               or "\r" in default_thread_id):
@@ -433,7 +821,7 @@ class ModelRequestProxy:
         self._upstream_auth_headers = upstream_auth_headers_copy(upstream_auth_headers, self.wire.auth_header_names)
         self._client_auth_headers = frozenset(CLIENT_AUTH_HEADERS) | frozenset(self.wire.auth_header_names)
         self._check_upstream_url(upstream_url)
-        if type(max_requests) is not int or max_requests < 1:
+        if max_requests is not None and (type(max_requests) is not int or max_requests < 1):
             raise ValueError("model_proxy_invalid_request_budget")
         if request_timeout_s is not None:
             raise ValueError("model_proxy_request_deadlines_disabled")
@@ -494,11 +882,17 @@ class ModelRequestProxy:
         self._last_activity_at = None
         self.closed = False
         self.blocked_error = None
+        # close_admission: {reason, cancelled_calls} once the episode's admission is closed, else None; and the
+        # number of generation/auxiliary requests refused since.
+        self.admission_closed = None
+        self.admission_refusals = 0
         self.server = self.thread = self.base_url = None
         self.callbacks = queue.Queue()
         self.callback_thread = None
         self._conn_pool = {}
         self._conn_pool_lock = threading.Lock()
+        # model.route_failover (RouteFailover): None keeps the single upstream and every byte of the old path.
+        self.failover = None if route_failover is None else RouteFailover(self, route_failover)
 
     @staticmethod
     def _check_upstream_url(upstream_url):
@@ -673,11 +1067,14 @@ class ModelRequestProxy:
         req_headers = dict(headers)
         if not any(k.lower() == "connection" for k in req_headers):
             req_headers["Connection"] = "keep-alive"
-        phase, incoming, first_byte = "connecting_upstream", 0, None
+        phase, incoming, first_byte, last_byte = "connecting_upstream", 0, None, None
         response = None
         connection = None
         reused_ok = False
         raw = bytearray()
+        framing = dict(content_type=None, transfer_encoding=None, response_connection=None)
+        terminal_seen, terminal_type, event_counts = False, None, {}
+        pending, done_markers = b"", 0
         try:
             emit("model_attempt_phase", phase=phase)
             if identity.get("attempt_index", 1) > 1:
@@ -686,7 +1083,8 @@ class ModelRequestProxy:
             attempt.set_connection(connection)
             if not was_reused:
                 connection.connect()
-            emit("model_upstream_connected")
+            attempt.own_read_socket(connection)
+            emit("model_upstream_connected", **({"connection_reused": was_reused} if self.transport_evidence else {}))
             phase = "sending_upstream_body"
             emit("model_attempt_phase", phase=phase)
             forwarded_emitted = False
@@ -700,7 +1098,10 @@ class ModelRequestProxy:
                 awaiting_emitted = True
                 response = connection.getresponse()
             except Exception:
-                if not was_reused or attempt.killed:
+                # transport_evidence: exactly one POST belongs to a counted attempt; a reused connection that fails
+                # after accepting the body fails the attempt (outer retry/recovery and attempt counter see it).
+                # Otherwise the c4ff16a reconnect-and-resend of a stale pooled connection stands.
+                if self.transport_evidence or not was_reused or attempt.killed:
                     raise
                 try:
                     connection.close()
@@ -709,8 +1110,10 @@ class ModelRequestProxy:
                 phase = "connecting_upstream"
                 connection_type = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
                 connection = connection_type(url.hostname, url.port, timeout=None)
+                attempt.set_connection(None)  # retire the stale connection's read-socket duplicate
                 attempt.set_connection(connection)
                 connection.connect()
+                attempt.own_read_socket(connection)
                 phase = "sending_upstream_body"
                 connection.request("POST", _request_target(url), body=body, headers=req_headers)
                 if not forwarded_emitted:
@@ -719,20 +1122,25 @@ class ModelRequestProxy:
                 if not awaiting_emitted:
                     emit("model_attempt_phase", phase=phase)
                 response = connection.getresponse()
-            emit("model_response_headers", http_status=response.status)
+            framing = _response_framing(response)
+            emit("model_response_headers", http_status=response.status, **(framing if self.transport_evidence else {}))
             phase = "streaming_response"
             emit("model_attempt_phase", phase=phase)
-            pending, terminal_seen, terminal_type = b"", False, None
             while chunk := response.read1(65536):
+                last_byte = time.monotonic()-started
                 emit("model_response_bytes_received")
                 raw.extend(chunk)
                 incoming += len(chunk)
                 if first_byte is None:
-                    first_byte = time.monotonic() - started
+                    first_byte = last_byte
                     emit("model_response_first_byte")
                 pending += chunk
                 while match := re.search(br"\r?\n\r?\n", pending):
                     block, pending = pending[:match.start()], pending[match.end():]
+                    if self.transport_evidence:
+                        event_type = _sse_data_type(block)
+                        done_markers += int(event_type == "[DONE]")
+                        _record_sse_type(event_counts, event_type)
                     if (t_type := wire.terminal_sse_type(block)) is not None:
                         terminal_seen = True
                         terminal_type = t_type
@@ -740,7 +1148,8 @@ class ModelRequestProxy:
                             del raw[-len(pending):]
                         break
                 if terminal_seen:
-                    emit("model_response_terminal_received")
+                    emit("model_response_terminal_received",
+                         **({"terminal_type": terminal_type} if self.transport_evidence else {}))
                     break
             if not terminal_seen and response.length not in (None, 0):
                 raise http.client.IncompleteRead(b"", response.length)
@@ -762,8 +1171,17 @@ class ModelRequestProxy:
                     connection.close()
                 except OSError:
                     pass
+            if not reused_ok and response is not None:
+                try:
+                    response.close()
+                except OSError:
+                    pass
             attempt.returncode = 0
             attempt.done.set()
+        if self.transport_evidence:
+            result["transport_metadata"] = dict(**framing, last_upstream_byte_s=last_byte,
+                sse_terminal_seen=terminal_seen, sse_terminal_type=terminal_type, sse_event_counts=event_counts,
+                sse_done_markers=done_markers, sse_pending_bytes=len(pending))
         return dict(result=result, incoming_bytes=incoming, first_upstream_byte_s=first_byte), phase
 
     def _record(self, kind, **fields):
@@ -852,6 +1270,38 @@ class ModelRequestProxy:
             self._cancel(state, reason)
         for thread_id in tombstoned:
             self._record("model_thread_cancelled", native_thread_id=thread_id, reason=reason, reopenable=True)
+
+    def close_admission(self, reason):
+        """Close the episode's model admission for good: the episode is over and no model answer can change it.
+
+        reason: non-empty str recorded with the closure (the Harness passes ``"native_episode_ended"``). Calls in
+        flight are cancelled (``model_call_cancelled`` reason ``episode_closed``; their clients get the relay error),
+        and every later generation or auxiliary request on any binding and thread is refused before its body is
+        decoded, forwarded or charged, with ``wire.denial("episode_closed")`` (Codex: HTTP 409) and one
+        ``model_request_refused`` event (``native_thread_id``, ``endpoint``, ``reason``). A refusal is not a transport
+        failure: it never blocks the transport and is not retried. Records ``model_admission_closed`` (``reason``,
+        ``cancelled_calls``) once. Idempotent: a later call returns the first closure. Returns
+        ``{"reason": str, "cancelled_calls": int}``."""
+        if not isinstance(reason, str) or not reason:
+            raise ValueError("model_admission_close_requires_reason")
+        with self.lock:
+            if self.admission_closed is not None:
+                return dict(self.admission_closed)
+            active = [state for state in self.active.values()
+                      if not state["cancel"].is_set() and not state["finished"].is_set()]
+            self.admission_closed = dict(reason=reason, cancelled_calls=len(active))
+            closure = dict(self.admission_closed)
+        self._record("model_admission_closed", **closure)
+        for state in active:
+            self._cancel(state, "episode_closed")
+        return closure
+
+    def _refuse_closed(self, native_thread_id, endpoint, binding):
+        """Count and record one request refused after ``close_admission`` (call with ``lock`` held)."""
+        self.admission_refusals += 1
+        self._record("model_request_refused", native_thread_id=native_thread_id, endpoint=endpoint,
+                     reason=self.admission_closed["reason"], refusal_index=self.admission_refusals,
+                     **({} if binding.name == ACTOR_UPSTREAM else {"upstream": binding.name}))
 
     def block_threads(self, threads, reason):
         """Put the reopenable ``cancel_pending`` tombstone on ``threads`` (native thread ids, str) only: in-flight
@@ -962,10 +1412,12 @@ class ModelRequestProxy:
         """
         policy = self.transport_recovery
         evidence = state.get("failure_evidence") or {}
+        classification = evidence.get("classification")
         # Provider credit exhaustion was transient in practice; it waits like a transport failure but
-        # never uses the immediate retries.
-        if policy is None or not (explicit_retryable or evidence.get("classification") == "quota_exceeded" or (
-                policy["transport_incomplete"] and evidence.get("classification") == "transport_incomplete")):
+        # never uses the immediate retries. A provider_unavailable 503 (http_503_provider_unavailable)
+        # waits after the immediate retries.
+        if policy is None or not (explicit_retryable or classification in ("quota_exceeded", PROVIDER_UNAVAILABLE)
+                                  or (policy["transport_incomplete"] and classification == "transport_incomplete")):
             return None
         delay = policy["initial_delay_s"]
         for _ in range(rounds):
@@ -1006,6 +1458,9 @@ class ModelRequestProxy:
 
     def _block_after_failure(self, state, error_type):
         if state["cancel"].is_set() and state.get("cancel_reason") != "client_disconnected":
+            return
+        if self.admission_closed is not None:
+            # The episode is over and nothing is admitted any more: a failure after the closure blocks nothing.
             return
         error = dict(logical_call_id=state["identity"]["logical_call_id"], error_type=error_type,
                      manual_retry_allowed=bool(state.get("provider_explicit_error")),
@@ -1223,7 +1678,7 @@ class ModelRequestProxy:
         wire = binding.wire
         route = state.get("route") or wire.route_for_endpoint(endpoint)
         for key in ("failed_response", "provider_explicit_error", "failure_evidence", "connect_failure",
-                    "stream_incomplete"):
+                    "stream_incomplete", "missing_namespace_rejection"):
             state.pop(key, None)
         with self.lock:
             if state["cancel"].is_set():
@@ -1231,10 +1686,17 @@ class ModelRequestProxy:
             self.attempt_count += 1
             number = self.attempt_count
         identity = dict(**state["identity"], request_index=number, attempt_index=retry_index + 1)
-        payload = dict(url=binding.upstream_url + endpoint, body=base64.b64encode(body).decode(), headers=headers,
+        base_url = binding.upstream_url
+        if self.failover is not None and binding.name == ACTOR_UPSTREAM:
+            base_url, headers, route_name, state["route_index"] = self.failover.current(headers)
+            # The route of this attempt on every later event of the call (the hosted breaker attributes by it).
+            identity["route"] = state["identity"]["route"] = route_name
+        payload = dict(url=base_url + endpoint, body=base64.b64encode(body).decode(), headers=headers,
                        wire=wire.name)
         if wire.client != CODEX_PROFILE_NAME:
             payload["client"] = wire.client
+        if self.transport_evidence:
+            payload["transport_evidence"] = True
         serialized = json.dumps(payload)
         started = time.monotonic()
         process = None
@@ -1249,7 +1711,7 @@ class ModelRequestProxy:
                 self._record("model_request_started", **identity, timeout_s=None, max_retries=self.max_retries,
                              deadline_boundary=None, phase="worker_initialization")
                 started = time.monotonic()
-                result, phase = self._inprocess_http(process, identity, binding.upstream_url + endpoint, body, headers,
+                result, phase = self._inprocess_http(process, identity, base_url + endpoint, body, headers,
                                                      started, wire=wire)
             else:
                 process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--http-worker"],
@@ -1305,8 +1767,30 @@ class ModelRequestProxy:
                 detail = error_body if isinstance(error_body, dict) else {}
                 state["attempt_evidence"] = dict(usage=None, usage_known=False,
                     response_error=wire.failed_response_error(detail), http_error_status=status)
+                unavailable = (self.http_503_provider_unavailable and status == 503
+                               and state["attempt_evidence"]["response_error"]["classification"] == "configuration_error")
+                if unavailable:
+                    # A relay without an upstream channel for the model answers 503 with a configuration
+                    # error (observed: model_not_found); the channel came back after a wait.
+                    state["attempt_evidence"]["response_error"].update(classification=PROVIDER_UNAVAILABLE,
+                                                                       retryable=True)
                 state["failure_evidence"] = dict(http_status=status, **state["attempt_evidence"]["response_error"])
-                raise wire.classify_http_failure(status, response["headers"], error_body, policy=self.policy)
+                if status == 400 and "namespace_repair_source" in state:
+                    state["missing_namespace_rejection"] = wire.missing_namespace_rejection(raw)
+                failure = wire.classify_http_failure(status, response["headers"], error_body, policy=self.policy)
+                if (self.pinned_status_retry and isinstance(failure, self.policy.InfrastructureFailure)
+                        and state["attempt_evidence"]["response_error"]["classification"] == "configuration_error"):
+                    # RoboColiseum relay: the pinned classifier's verdict stands, as before the wire's
+                    # configuration_error rule (a relay's 503 model_not_found is retried).
+                    pinned = Exception("provider HTTP failure")
+                    pinned.status_code, pinned.body = status, error_body
+                    pinned.response = SimpleNamespace(headers={k.lower(): v for k, v in response["headers"].items()})
+                    failure.retryable = self.policy.classify_openai_error(pinned).retryable
+                if unavailable and isinstance(failure, self.policy.InfrastructureFailure):
+                    # The wire refuses retries for a configuration error; keep the pinned status verdict
+                    # of a 503 (408, 429 and 5xx are retryable), so the immediate retries run first.
+                    failure.retryable = True
+                raise failure
             if response.get("error_type"):
                 phase = response.get("phase", phase)
                 # A failure while connecting (DNS resolution, refused or timed-out connect) happens before
@@ -1363,6 +1847,7 @@ class ModelRequestProxy:
                          incoming_bytes=info.get("incoming_bytes"), outgoing_bytes=0,
                          transport_complete=bool(result and not response.get("error_type")),
                          timed_out=False, phase=phase,
+                         **response.get("transport_metadata", {}),
                          **state.pop("attempt_evidence", dict(usage=None, usage_known=False)))
 
     # Compatibility delegates (Responses request shape); the relay itself uses ``self.wire``.
@@ -1491,6 +1976,7 @@ class ModelRequestProxy:
         wire = binding.wire
         # Image trim and reuse belong to the actor binding only (design §4.1 bindings rules).
         image_trim = self.image_trim and binding.name == ACTOR_UPSTREAM
+        actor_failover = self.failover if binding.name == ACTOR_UPSTREAM else None
         route = state.get("route") or wire.route_for_endpoint(endpoint)
         if (image_trim and route.kind == "generation" and not route.compaction and "base_request" not in state
                 and len(body) > wire.body_limit_bytes):
@@ -1499,6 +1985,9 @@ class ModelRequestProxy:
         while True:
             try:
                 result = self._attempt(state, body, headers, endpoint, retry_index)
+                if actor_failover is not None:
+                    actor_failover.succeeded(state)
+                self._record_namespace_repair(state, "completed")
                 if rounds:
                     with self.lock:
                         self._recovered_calls += 1
@@ -1506,14 +1995,37 @@ class ModelRequestProxy:
                                  attempt_index=retry_index + 1)
                 return result
             except self.policy.InfrastructureFailure as failure:
+                self._record_namespace_repair(state, "cancelled" if state["cancel"].is_set() else "failed")
                 if state["cancel"].is_set():
                     raise
+                if (state.get("missing_namespace_rejection") and not state.get("namespace_repaired")
+                        and retry_index < self.max_retries
+                        and (repaired := self._namespace_repaired_body(state)) is not None):
+                    # An explicit, recorded resend of the one request the provider rejected for an
+                    # undeclared namespace: the next attempt of the same logical call, sent at once.
+                    body, receipt = repaired
+                    with self.lock:
+                        self.tool_namespace_repair_count += 1
+                        count = self.tool_namespace_repair_count
+                    state["namespace_repaired"] = True
+                    state["namespace_repair_pending"] = dict(
+                        **receipt, repair_count=count, http_status=failure.status or 400,
+                        rejected_attempt_index=retry_index + 1, retry_attempt_index=retry_index + 2)
+                    retry_index += 1
+                    continue
                 image_rejected = wire.image_rejected(state.get("failure_evidence") or {})
                 # Without trimming, a retry would resend the body the provider just rejected.
                 explicit_retryable = bool((state.get("provider_explicit_error") or state.get("connect_failure")
                                            or state.get("stream_incomplete"))
                                           and failure.retryable
                                           and not (image_rejected and not image_trim))
+                if (actor_failover is not None and retry_index < self.max_retries
+                        and actor_failover.failed(state, failure, same_route_retry=explicit_retryable)):
+                    # model.route_failover: this route failed `failures` consecutive attempts (or failed in a way no
+                    # same-route retry follows); the same body goes to the next route at once (nothing was released
+                    # to the actor before a completed terminal).
+                    retry_index += 1
+                    continue
                 recovering = not (explicit_retryable and retry_index < self.max_retries)
                 delay = self._recovery_delay(state, rounds, explicit_retryable) if recovering else None
                 if recovering and delay is None:
@@ -1534,6 +2046,8 @@ class ModelRequestProxy:
                                  error=state.get("failure_evidence"))
                 else:
                     delay = self.policy._retry_delay_seconds(retry_index, failure)
+                    if actor_failover is not None:
+                        delay = actor_failover.retry_delay(delay)
                     self._record("model_request_retry", **state["identity"], attempt_index=retry_index + 1,
                                  delay_s=delay, http_status=failure.status,
                                  error=state.get("failure_evidence"))
@@ -1544,6 +2058,40 @@ class ModelRequestProxy:
                     self._deny_recovery(state, reason, rounds)
                     return self._terminal_failure(state, failure)
                 retry_index += 1
+            except BaseException:
+                self._record_namespace_repair(state, "cancelled" if state["cancel"].is_set() else "failed")
+                raise
+
+    def _namespace_repaired_body(self, state):
+        """The forwarded body of the logical request rebuilt by ``request_repair``, as ``(body, receipt)``, or
+        None when there is nothing to repair. The repaired request takes the original's egress steps:
+        ``request_projection`` (the egress scrub), the model alias and service tier the call was admitted
+        with, then the image-trim window (it becomes the call's ``base_request``)."""
+        source = state.get("namespace_repair_source")
+        if source is None:
+            return None
+        request, receipt = self.request_repair(source)
+        if receipt is None:
+            return None
+        if self.request_projection is not None:
+            request = self.request_projection(request)
+        alias = state["identity"].get("model_alias_to")
+        if alias is not None:
+            request = dict(request, model=alias)
+        if "service_tier" in state:
+            request = dict(request, service_tier=state["service_tier"])
+        body = json.dumps(request, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+        state["base_request"], state["base_body"] = request, body
+        _, body = self._prepare_responses_body(state, request, body)
+        return body, receipt
+
+    def _record_namespace_repair(self, state, outcome):
+        """Record the pending namespace-repair receipt once its resend has an ``outcome`` (no-op otherwise)."""
+        repair = state.pop("namespace_repair_pending", None)
+        if repair is not None:
+            self._record("model_request_tool_namespaces_repaired", **state["identity"], **repair,
+                         retry_outcome=outcome,
+                         retry_error=None if outcome == "completed" else state.get("failure_evidence"))
 
     def _terminal_failure(self, state, failure):
         if "failed_response" in state:
@@ -1672,8 +2220,11 @@ class ModelRequestProxy:
                                   native_thread_id=native_thread_id, **attribution)
                     if binding.name != ACTOR_UPSTREAM:
                         record["upstream"] = binding.name
-                    denial = ("thread_cancelled" if native_thread_id in owner.cancelled_threads else
+                    denial = ("episode_closed" if owner.admission_closed is not None else
+                              "thread_cancelled" if native_thread_id in owner.cancelled_threads else
                               "transport_blocked" if owner.blocked_error is not None or owner.closed else None)
+                    if denial == "episode_closed":
+                        owner._refuse_closed(native_thread_id, route.endpoint, binding)
                 started, phase = time.monotonic(), "reading_client_body"
                 try:
                     if denial is not None:
@@ -1747,7 +2298,10 @@ class ModelRequestProxy:
                     native_thread_id, registered = self.attribution(wire)
                     # The continuity tracker's thread: the client's own key, never remapped when unregistered.
                     chain_thread = self.wire_thread(wire) or owner.default_thread_id or ""
-                    if native_thread_id in owner.cancelled_threads:
+                    if owner.admission_closed is not None:
+                        owner._refuse_closed(native_thread_id, route.endpoint, binding)
+                        refusal = "episode_closed"
+                    elif native_thread_id in owner.cancelled_threads:
                         owner._record("model_thread_request_rejected", native_thread_id=native_thread_id,
                                       reason=owner.cancelled_threads[native_thread_id])
                         refusal = "thread_cancelled"
@@ -1756,8 +2310,9 @@ class ModelRequestProxy:
                         # any new logical request until an operator authorizes it.
                         refusal = "transport_blocked"
                     else:
-                        exhausted = owner.request_count >= owner.max_requests
-                        denied = owner.closed or owner.request_count + owner.reserved_calls >= owner.max_requests
+                        exhausted = owner.max_requests is not None and owner.request_count >= owner.max_requests
+                        denied = owner.closed or (owner.max_requests is not None
+                                                  and owner.request_count + owner.reserved_calls >= owner.max_requests)
                         if not denied:
                             owner.reserved_calls += 1
                             owner.logical_call_count += 1
@@ -1832,6 +2387,10 @@ class ModelRequestProxy:
                         # Snapshot once per logical request; retries reuse the filtered body.
                         request = owner.request_context(request, dict(identity))
                         projected = True
+                    if actor and owner.request_repair is not None and not route.compaction and isinstance(request, dict):
+                        # Kept for a namespace repair after an explicit HTTP 400 only; the request itself
+                        # is forwarded unchanged.
+                        state["namespace_repair_source"] = request
                     projection = self.binding_projection(binding)
                     if projection is not None:
                         request = projection(request)
@@ -1848,16 +2407,27 @@ class ModelRequestProxy:
                             owner._block_unconsumed(state, admitted.refused)
                             self.send_reply(wire.denial("client_retry_runaway"))
                             return
+                    requested = wire.requested_model(request) if actor and isinstance(request, dict) else None
+                    alias = owner.model_aliases.get(requested) if isinstance(requested, str) else None
+                    if alias is not None:
+                        # The provider receives the alias; identity.requested_model keeps the client's model.
+                        request = dict(request, model=alias)
                     tier = owner.service_tier if actor else None
                     if tier is not None and wire.supports_service_tier and not route.compaction and isinstance(request, dict):
                         request = dict(request, service_tier=tier)
-                    if projected or tier is not None:
+                        state["service_tier"] = tier  # a namespace-repaired resend keeps the admitted tier
+                    if projected or tier is not None or alias is not None:
                         body = json.dumps(request, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
                     if actor and not route.compaction:
                         state["base_request"] = request
                         state["base_body"] = body
                         request, body = owner._prepare_responses_body(state, request, body)
-                    identity["requested_model"] = wire.requested_model(request)
+                    identity["requested_model"] = requested if alias is not None else wire.requested_model(request)
+                    if alias is not None:
+                        identity["model_alias_to"] = alias
+                    if owner.transport_evidence:
+                        identity["requested_stream"] = (request.get("stream") if isinstance(request, dict)
+                                                        and type(request.get("stream")) is bool else None)
                     streaming = wire.is_streaming(request)
                     self.connection.settimeout(None)
                     if streaming and wire.early_stream:
@@ -1872,7 +2442,8 @@ class ModelRequestProxy:
                     headers = owner._upstream_headers(self.headers, decoded=decoded, binding=binding)
                     raw, response_headers = owner._complete(state, body, headers, route.upstream_path)
                     with owner.lock:
-                        if state["cancel"].is_set() or owner.closed:
+                        # A closed admission (close_admission) also withholds an answer that arrives after it.
+                        if state["cancel"].is_set() or owner.closed or owner.admission_closed is not None:
                             raise owner.policy.InfrastructureFailure("model call cancelled before delivery")
                     if call_purpose == MAIN_CALL and state.get("context_edit_applied"):
                         # The provider edited the main chain's context server-side: what it saw is not the history.
@@ -1965,6 +2536,8 @@ class ModelRequestProxy:
             auxiliary = list(self._aux_connections)
         for connection in auxiliary:
             _InProcessAttempt._force_close(connection)
+        if self.failover is not None:
+            self.failover.stop()
         self.cancel_pending("proxy_closed")
         with self.lock:
             active = list(self.active.values())

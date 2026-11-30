@@ -1,0 +1,121 @@
+{
+  "version": 1,
+  "robot_config": "agilex.json",
+  "robot_usd": "robot/aloha/robot.usda",
+  "joint_groups": {
+    "arms": [
+      "arm_fl_joint1",
+      "arm_fl_joint2",
+      "arm_fl_joint3",
+      "arm_fl_joint4",
+      "arm_fl_joint5",
+      "arm_fl_joint6",
+      "arm_fr_joint1",
+      "arm_fr_joint2",
+      "arm_fr_joint3",
+      "arm_fr_joint4",
+      "arm_fr_joint5",
+      "arm_fr_joint6"
+    ],
+    "waist": [],
+    "head": []
+  },
+  "joints": [
+    {
+      "name": "arm_fl_joint1",
+      "lower_rad": -2.618,
+      "upper_rad": 2.618,
+      "axis": "Z",
+      "parent": "arm_fl_base_link",
+      "child": "arm_fl_link1"
+    },
+    {
+      "name": "arm_fl_joint2",
+      "lower_rad": 0.0,
+      "upper_rad": 3.139999816941817,
+      "axis": "Z",
+      "parent": "arm_fl_link1",
+      "child": "arm_fl_link2"
+    },
+    {
+      "name": "arm_fl_joint3",
+      "lower_rad": -2.696999747522003,
+      "upper_rad": 0.0,
+      "axis": "Z",
+      "parent": "arm_fl_link2",
+      "child": "arm_fl_link3"
+    },
+    {
+      "name": "arm_fl_joint4",
+      "lower_rad": -1.8319999654581953,
+      "upper_rad": 1.8319999654581953,
+      "axis": "Z",
+      "parent": "arm_fl_link3",
+      "child": "arm_fl_link4"
+    },
+    {
+      "name": "arm_fl_joint5",
+      "lower_rad": -1.219999954319697,
+      "upper_rad": 1.219999954319697,
+      "axis": "Z",
+      "parent": "arm_fl_link4",
+      "child": "arm_fl_link5"
+    },
+    {
+      "name": "arm_fl_joint6",
+      "lower_rad": -3.139999816941817,
+      "upper_rad": 3.139999816941817,
+      "axis": "Z",
+      "parent": "arm_fl_link5",
+      "child": "arm_fl_link6"
+    },
+    {
+      "name": "arm_fr_joint1",
+      "lower_rad": -2.618,
+      "upper_rad": 2.618,
+      "axis": "Z",
+      "parent": "arm_fr_base_link",
+      "child": "arm_fr_link1"
+    },
+    {
+      "name": "arm_fr_joint2",
+      "lower_rad": 0.0,
+      "upper_rad": 3.139999816941817,
+      "axis": "Z",
+      "parent": "arm_fr_link1",
+      "child": "arm_fr_link2"
+    },
+    {
+      "name": "arm_fr_joint3",
+      "lower_rad": -2.696999747522003,
+      "upper_rad": 0.0,
+      "axis": "Z",
+      "parent": "arm_fr_link2",
+      "child": "arm_fr_link3"
+    },
+    {
+      "name": "arm_fr_joint4",
+      "lower_rad": -1.8319999654581953,
+      "upper_rad": 1.8319999654581953,
+      "axis": "Z",
+      "parent": "arm_fr_link3",
+      "child": "arm_fr_link4"
+    },
+    {
+      "name": "arm_fr_joint5",
+      "lower_rad": -1.219999954319697,
+      "upper_rad": 1.219999954319697,
+      "axis": "Z",
+      "parent": "arm_fr_link4",
+      "child": "arm_fr_link5"
+    },
+    {
+      "name": "arm_fr_joint6",
+      "lower_rad": -3.139999816941817,
+      "upper_rad": 3.139999816941817,
+      "axis": "Z",
+      "parent": "arm_fr_link5",
+      "child": "arm_fr_link6"
+    }
+  ]
+}

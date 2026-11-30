@@ -15,6 +15,24 @@ from pathlib import Path
 from auriga.core import legacy_names as legacy
 from .native_evidence import codex_turn_timeline, load_native_evidence, parse_timestamp as _timestamp
 
+# Manifests whose recorded capabilities declare no native runtime origin come from RoboDojo workers.
+DEFAULT_DATA_ORIGIN = "robodojo_runtime"
+
+
+def native_data_origin(manifest):
+    """Native runtime origin the run's backend declares, as its manifest records it (factory.run_provenance for the
+    backend.environment of the recorded effective_config): the backend class's own declaration (RoboColiseum:
+    robocoliseum_runtime), else the recorded capabilities' data_origin. Only ``<environment>_runtime`` of a registered
+    environment backend qualifies. Any other declaration, or none, is held to RoboDojo's origin, so a fixture or other
+    non-native run cannot qualify by declaring an origin of its own."""
+    from auriga.robot.backends.factory import ENVIRONMENT_BACKENDS, run_provenance
+    config = manifest.get("effective_config")
+    backend = config.get("backend") if isinstance(config, dict) else None
+    environment = backend.get("environment") if isinstance(backend, dict) else None
+    declared, _ = run_provenance(environment if isinstance(environment, str) else None, manifest.get("capabilities"))
+    registered = {name + "_runtime" for name in ENVIRONMENT_BACKENDS}
+    return declared if isinstance(declared, str) and declared in registered else DEFAULT_DATA_ORIGIN
+
 
 
 def _native_audit(root, store, require_continuity=False):
@@ -30,7 +48,9 @@ def _native_audit(root, store, require_continuity=False):
     def blob(ref):
         _, data = store.resolve_artifact(ref)
         return data
-    check(manifest["data_origin"] == "robodojo_runtime", "not a real RoboDojo run")
+    origin = native_data_origin(manifest)
+    check(manifest["data_origin"] == origin,
+          "not a real RoboDojo run" if origin == DEFAULT_DATA_ORIGIN else "not a real native run: expected data_origin " + origin)
     check(len(requests) >= 1, "no EE action")
     check([e["server_seq"] for e in events] == list(range(1, len(events)+1)), "event sequence gap")
     native_items = evidence.tool_item_ids
@@ -169,7 +189,9 @@ def _integrity_audit(root, store):
     if not isinstance(manifest, dict) or not manifest.get("run_id"):
         raise ValueError("manifest_run_identity_missing")
     failures = []
-    verified, reconstructed = set(), set()
+    verified, reconstructed, elided = set(), set(), set()
+    from auriga.core.storage.frame_retention import elided_artifacts
+    elisions = elided_artifacts(store)
 
     def artifact(reference, scopes):
         try:
@@ -177,11 +199,16 @@ def _integrity_audit(root, store):
             identifier = value["artifact_id"]
             if value["access_scope"] not in scopes:
                 raise ValueError("artifact_access_scope_denied")
-            if identifier in verified or identifier in reconstructed:
+            if identifier in verified or identifier in reconstructed or identifier in elided:
                 return
             try:
                 store.artifact_file(reference, scopes)
             except FileNotFoundError:
+                record = elisions.get(identifier)
+                if record is not None and record.get("sha256") == value["sha256"] and value["kind"] == record.get("kind"):
+                    # Recorded storage elision (storage.progress_frames): not original, not reconstructed.
+                    elided.add(identifier)
+                    return
                 mapping = store.read_state("image_archive", identifier)
                 if value["kind"] != "rgb" or mapping is None:
                     raise
@@ -212,7 +239,8 @@ def _integrity_audit(root, store):
             raise ValueError("evidence_events_require_objects")
         if event.get("server_seq") != event_count:
             failures.append("event sequence gap:" + str(event_count))
-        if event.get("type") in {"observer.evaluated", "environment.ended", "observer.video_exported"}:
+        if event.get("type") in {"observer.evaluated", "environment.ended", "environment.trial_finished",
+                                 "observer.video_exported"}:
             observer_references(event["payload"], video=event["type"] == "observer.video_exported")
     from auriga.apps.library.experiments import read_json
     for name in ("evaluation.json", "video.json"):
@@ -253,9 +281,14 @@ def _integrity_audit(root, store):
             failures.append("missing terminal observation:" + identifier)
     # A recorded unknown is a fact, not a corrupt record or a successful action.
     return dict(passed=not failures, run_id=manifest["run_id"], event_count=event_count, verified_artifacts=len(verified),
-                original_bytes_complete=not reconstructed and not failures, reconstructed_images=sorted(reconstructed),
+                original_bytes_complete=not reconstructed and not elided and not failures, reconstructed_images=sorted(reconstructed),
+                **({"elided_artifacts": len(elided), "elided_by_kind": {kind: sum(1 for identifier in elided
+                    if elisions[identifier].get("kind") == kind) for kind in sorted({elisions[i].get("kind") for i in elided})}}
+                   if elided else {}),
                 unresolved_actions=unresolved, failures=failures,
-                evidence="recorded links and available artifact integrity; reconstructed images are not original bytes; no action or task success assertion")
+                evidence="recorded links and available artifact integrity; reconstructed images are not original bytes; "
+                         + ("elided artifacts (recorded storage_elision) are counted separately and are not original bytes; " if elided else "")
+                         + "no action or task success assertion")
 
 
 def audit(root, require_continuity=False, *, profile="integrity"):

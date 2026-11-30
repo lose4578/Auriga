@@ -1,0 +1,178 @@
+{
+  "version": 1,
+  "robot_config": "G1_omnipicker.json",
+  "robot_usd": "robot/G1_omnipicker/robot.usda",
+  "joint_groups": {
+    "arms": [
+      "idx21_arm_l_joint1",
+      "idx22_arm_l_joint2",
+      "idx23_arm_l_joint3",
+      "idx24_arm_l_joint4",
+      "idx25_arm_l_joint5",
+      "idx26_arm_l_joint6",
+      "idx27_arm_l_joint7",
+      "idx61_arm_r_joint1",
+      "idx62_arm_r_joint2",
+      "idx63_arm_r_joint3",
+      "idx64_arm_r_joint4",
+      "idx65_arm_r_joint5",
+      "idx66_arm_r_joint6",
+      "idx67_arm_r_joint7"
+    ],
+    "waist": [
+      "idx02_body_joint2",
+      "idx01_body_joint1"
+    ],
+    "head": [
+      "idx11_head_joint1",
+      "idx12_head_joint2"
+    ]
+  },
+  "joints": [
+    {
+      "name": "idx21_arm_l_joint1",
+      "lower_rad": -3.14,
+      "upper_rad": 3.14,
+      "axis": "Z",
+      "parent": "arm_l_base_link",
+      "child": "arm_l_link1"
+    },
+    {
+      "name": "idx22_arm_l_joint2",
+      "lower_rad": -2.09,
+      "upper_rad": 1.48,
+      "axis": "Z",
+      "parent": "arm_l_link1",
+      "child": "arm_l_link2"
+    },
+    {
+      "name": "idx23_arm_l_joint3",
+      "lower_rad": -3.1,
+      "upper_rad": 3.1,
+      "axis": "Z",
+      "parent": "arm_l_link2",
+      "child": "arm_l_link3"
+    },
+    {
+      "name": "idx24_arm_l_joint4",
+      "lower_rad": -1.48,
+      "upper_rad": 1.48,
+      "axis": "Z",
+      "parent": "arm_l_link3",
+      "child": "arm_l_link4"
+    },
+    {
+      "name": "idx25_arm_l_joint5",
+      "lower_rad": -3.1,
+      "upper_rad": 3.1,
+      "axis": "Z",
+      "parent": "arm_l_link4",
+      "child": "arm_l_link5"
+    },
+    {
+      "name": "idx26_arm_l_joint6",
+      "lower_rad": -1.74,
+      "upper_rad": 1.74,
+      "axis": "Z",
+      "parent": "arm_l_link5",
+      "child": "arm_l_link6"
+    },
+    {
+      "name": "idx27_arm_l_joint7",
+      "lower_rad": -3.1,
+      "upper_rad": 3.1,
+      "axis": "Z",
+      "parent": "arm_l_link6",
+      "child": "arm_l_end_link"
+    },
+    {
+      "name": "idx61_arm_r_joint1",
+      "lower_rad": -3.14,
+      "upper_rad": 3.14,
+      "axis": "Z",
+      "parent": "arm_r_base_link",
+      "child": "arm_r_link1"
+    },
+    {
+      "name": "idx62_arm_r_joint2",
+      "lower_rad": -1.48,
+      "upper_rad": 2.09,
+      "axis": "Z",
+      "parent": "arm_r_link1",
+      "child": "arm_r_link2"
+    },
+    {
+      "name": "idx63_arm_r_joint3",
+      "lower_rad": -3.1,
+      "upper_rad": 3.1,
+      "axis": "Z",
+      "parent": "arm_r_link2",
+      "child": "arm_r_link3"
+    },
+    {
+      "name": "idx64_arm_r_joint4",
+      "lower_rad": -1.48,
+      "upper_rad": 1.48,
+      "axis": "Z",
+      "parent": "arm_r_link3",
+      "child": "arm_r_link4"
+    },
+    {
+      "name": "idx65_arm_r_joint5",
+      "lower_rad": -3.1,
+      "upper_rad": 3.1,
+      "axis": "Z",
+      "parent": "arm_r_link4",
+      "child": "arm_r_link5"
+    },
+    {
+      "name": "idx66_arm_r_joint6",
+      "lower_rad": -1.74,
+      "upper_rad": 1.74,
+      "axis": "Z",
+      "parent": "arm_r_link5",
+      "child": "arm_r_link6"
+    },
+    {
+      "name": "idx67_arm_r_joint7",
+      "lower_rad": -3.1,
+      "upper_rad": 3.1,
+      "axis": "Z",
+      "parent": "arm_r_link6",
+      "child": "arm_r_end_link"
+    },
+    {
+      "name": "idx02_body_joint2",
+      "lower_rad": 0.0,
+      "upper_rad": 1.5707963267948966,
+      "axis": "Z",
+      "parent": "body_link1",
+      "child": "body_link2"
+    },
+    {
+      "name": "idx01_body_joint1",
+      "type": "prismatic",
+      "lower_m": 0.0,
+      "upper_m": 0.55,
+      "axis": "Z",
+      "parent": "base_link",
+      "child": "body_link1"
+    },
+    {
+      "name": "idx11_head_joint1",
+      "lower_rad": -1.5707963267948966,
+      "upper_rad": 1.5707963267948966,
+      "axis": "Z",
+      "parent": "body_link2",
+      "child": "head_link1"
+    },
+    {
+      "name": "idx12_head_joint2",
+      "lower_rad": -0.3490658171093523,
+      "upper_rad": 0.5235987755982988,
+      "axis": "Z",
+      "parent": "head_link1",
+      "child": "head_link2"
+    }
+  ]
+}

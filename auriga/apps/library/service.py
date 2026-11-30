@@ -28,8 +28,10 @@ from .static_assets import static_directory
 MEDIA_SUFFIXES = {".mp4", ".webm", ".png", ".jpg", ".jpeg", ".gif", ".avif", ".pdf"}
 STATIC = static_directory()
 PROXY_PATH = re.compile(r"(?:run|records|task-review|events|terminal|terminal-log|control|observations(?:/[A-Za-z0-9_.-]+)?|items(?:/[A-Za-z0-9_.-]+)?|requests|artifacts/[A-Za-z0-9_.-]+|actions/[A-Za-z0-9_.-]+|scene/(?:head|versions(?:/[0-9]+)?|query|snapshot|alignment|update)|jobs/[A-Za-z0-9_.-]+(?:/cancel)?|observer/(?:snapshot|evaluate|video|record)|runs/[A-Za-z0-9_.-]+(?:/events|/control)?)")
+REPORT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 SCORE_FIELDS = ("normalized_score", "score", "score_status", "scored_episode", "valid_episode",
-                "primary_outcome", "infrastructure_error", "task_success")
+                "primary_outcome", "infrastructure_error", "task_success", "validation_status",
+                "execution_role", "control_model_calls")
 
 
 def json_response(request, value):
@@ -539,6 +541,26 @@ class Library:
             else: raise web.HTTPNotFound(text="operation_not_recorded")
         return web.json_response(value)
 
+    def report_file(self, name, tail):
+        """Resolve a read-only static report file under ``<root>/reports/<name>/``.
+
+        Reports are prebuilt human-facing pages (HTML, JSON, media); the library
+        only serves them. Any dot segment, backslash, NUL, hidden component, or a
+        path (including via symlink) that resolves outside the report directory
+        returns ``None`` so the caller answers 404. An empty tail or a trailing
+        slash serves that directory's ``index.html``.
+        """
+        if not REPORT_NAME.fullmatch(name): return None
+        parts = tail.split("/")
+        if "\\" in tail or "\x00" in tail or any(part in {".", ".."} or part.startswith(".") for part in parts if part):
+            return None
+        if tail == "" or tail.endswith("/"): parts = [*parts, "index.html"]
+        base = (self.catalog.root / "reports" / name).resolve()
+        if not base.is_dir(): return None
+        candidate = base.joinpath(*[part for part in parts if part]).resolve()
+        if not candidate.is_relative_to(base) or not candidate.is_file(): return None
+        return candidate
+
     def app(self):
         @web.middleware
         async def guard(request, handler):
@@ -647,7 +669,17 @@ class Library:
             path = contained(STATIC, request.match_info["name"])
             if not path.is_file() or path.name not in {"app.js", "app.css", "styles.css", "library.js", "library.css"}: raise web.HTTPNotFound()
             return web.FileResponse(path, headers={"Cache-Control": "no-cache, max-age=0, must-revalidate"})
+        async def report(request):
+            path = self.report_file(request.match_info["name"], request.match_info["path"])
+            if path is None: raise web.HTTPNotFound(text="report_not_found")
+            return web.FileResponse(path, headers={"Cache-Control": "no-cache, max-age=0, must-revalidate"})
+        async def report_root(request):
+            name = request.match_info["name"]
+            if self.report_file(name, "") is None: raise web.HTTPNotFound(text="report_not_found")
+            raise web.HTTPFound(f"/reports/{name}/")
         app.router.add_get("/", home)
+        app.router.add_get("/reports/{name}", report_root)
+        app.router.add_get("/reports/{name}/{path:.*}", report)
         app.router.add_get("/v1/experiments", listing)
         app.router.add_get("/v1/experiment-groups", groups)
         app.router.add_get("/v1/experiment-groups/{id}", group_detail)

@@ -11,6 +11,7 @@ from unittest import mock
 
 from codex_cli_bin import bundled_codex_path
 from auriga.cortex.session.codex import CodexSession, MODEL_PROXY_PROVIDER, ACTOR_ISOLATION, _model_provider, _upstream_auth
+from auriga.core.config import Config
 from auriga.core.contracts import digest
 from auriga.core.storage.store import Store
 from support.host_capabilities import bubblewrap_namespaces, require
@@ -92,6 +93,51 @@ class CodexProviderTest(unittest.TestCase):
         finally:
             session.close()
             store.close()
+
+    def prepare_with_planned_sandbox(self, name, document):
+        """Run CodexSession._prepare with a mocked relay and CodexSandbox; return (session, CodexSandbox call)."""
+        (self.source / "config.toml").write_text('model = "gpt-6-astra"\n')
+        self.auth({"OPENAI_API_KEY": "synthetic"})
+        relay = mock.MagicMock(base_url="http://127.0.0.1:54321")
+        relay.start.return_value = relay
+        document = {**document, "model": {"codex_home": str(self.source)}}
+        store = Store(self.root / name, dict(run_id=name, episode_id="e", env_instance_id="i", env_generation=1))
+        self.addCleanup(store.close)
+        session = CodexSession(store.root, store, lambda _: {}, config=Config.from_dict(document))
+        self.addCleanup(session.close)
+        with mock.patch("auriga.cortex.session.codex.ModelRequestProxy", return_value=relay), \
+                mock.patch("auriga.cortex.session.codex_sandbox.CodexSandbox") as factory:
+            factory.return_value.prepare.return_value = (["sandbox-launch"], {})
+            session._prepare()
+        self.assertEqual(session.command[0], "sandbox-launch")
+        return session, factory.call_args
+
+    def test_sandbox_runs_the_configured_bubblewrap(self):
+        for name, configured in (("path-lookup", None), ("pinned", "/opt/pinned-bubblewrap/bwrap")):
+            with self.subTest(configured=configured):
+                _, call = self.prepare_with_planned_sandbox(
+                    name, {"features": {"sandbox_enabled": True, "sandbox_bwrap": configured}})
+                self.assertEqual(call.kwargs["bwrap"], configured)
+
+    def test_sandbox_follows_package_egress_and_the_backend_harness_source(self):
+        robocasa = {"environment": "robocasa", "robot_model_id": "panda-omron"}
+        cases = (
+            ("robodojo", {"features": {"sandbox_enabled": True}}, True, True, ACTOR_ISOLATION),
+            ("robodojo-no-egress", {"features": {"sandbox_enabled": True, "sandbox_package_egress": False}},
+             False, True, "bubblewrap_namespaces_no_package_egress_v1"),
+            ("robocasa", {"backend": robocasa, "features": {"sandbox_enabled": True}}, True, False, ACTOR_ISOLATION),
+            ("robocasa-compliant", {"backend": robocasa, "features": {"sandbox_enabled": True,
+                                                                       "sandbox_package_egress": False}},
+             False, False, "bubblewrap_namespaces_no_package_egress_v1"),
+        )
+        for name, document, packages, harness, isolation in cases:
+            with self.subTest(name=name):
+                session, call = self.prepare_with_planned_sandbox(name, document)
+                # rg stays in the shell whether or not the PyPI proxy is relayed.
+                self.assertEqual((call.kwargs["packages"], call.kwargs["ripgrep"]), (packages, True))
+                self.assertEqual(call.kwargs["read_paths"],
+                                 [(session.private / "actor-source", Path("/harness"))] if harness else [])
+                self.assertEqual(session.isolation, isolation)
 
     @require(bubblewrap_namespaces, "starts the native Codex actor inside its bubblewrap namespace sandbox")
     def test_verified_sandbox_home_can_resume_with_native_generated_skills(self):

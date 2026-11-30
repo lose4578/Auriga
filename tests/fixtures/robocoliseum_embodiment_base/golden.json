@@ -1,0 +1,4413 @@
+{
+ "capabilities": {
+  "crsb90d_defaults": {
+   "action_budget": {
+    "native_step_limit": null,
+    "owner": "official_task_evaluator"
+   },
+   "backend": "robocoliseum",
+   "body_control": {
+    "chassis": false,
+    "chassis_odometry_available": false,
+    "chassis_state_source": "command_reference",
+    "chassis_unavailable_reason": "g2_chassis_control_unverified",
+    "head": true,
+    "waist": true
+   },
+   "bounded_wait": {
+    "available": true,
+    "max_native_steps": 256
+   },
+   "data_origin": "geniesim_corobot",
+   "default_motion_options": {
+    "gripper_tolerance_rad": null,
+    "ik_iterations": 60,
+    "joint_tolerance_rad": 0.02,
+    "max_joint_step_rad": 0.15,
+    "max_settle_rows": 0,
+    "orientation_tolerance_rad": 0.08726646259971647,
+    "position_tolerance_m": 0.01
+   },
+   "dual_arm": true,
+   "frame_id": "base_link",
+   "gripper": {
+    "aperture_m": null,
+    "command_closed": 0.0,
+    "command_open": -0.785,
+    "command_unit": "rad",
+    "measurement_unit": "rad",
+    "native_wire": {
+     "auriga_closed_rad": 0.0,
+     "auriga_open_rad": -0.785,
+     "ee_type": "zhiyuan_gripper_ctek90d",
+     "mapping": "linear",
+     "native_closed_rad": -0.91,
+     "native_open_rad": 0.0
+    }
+   },
+   "ik_objective": "injected_kinematic_model",
+   "max_timeout_s": 300.0,
+   "observation_profile": "rgbd_proprio_calibrated_v1",
+   "observer_video": false,
+   "observer_video_owner": "native_case_runner",
+   "path_kinds": [
+    "hold"
+   ],
+   "physics_clock": "native_owner",
+   "requires_pause_physics_during_inference": true,
+   "reset": false,
+   "robocoliseum_action": {
+    "available": true,
+    "command_kinds": [
+     "JOINT_ABS",
+     "EEF_ABS"
+    ],
+    "execution_semantics": "one row per reply; next sequential request acknowledges consumption, measured residuals establish arrival",
+    "max_horizon": 256
+   },
+   "robocoliseum_action_preview": {
+    "available": true,
+    "collision_check": false
+   },
+   "robot_information": {
+    "available": true
+   },
+   "robot_model_id": "G2_omnipicker",
+   "robot_variant": "G2_crsB_90d",
+   "runtime_protocol": "robocoliseum-corobot-request-v1",
+   "task_check_interval_native_steps": 30,
+   "tcp_config_id": "G2_omnipicker/native-eef",
+   "unified_action": {
+    "available": true
+   }
+  },
+  "defaults": {
+   "action_budget": {
+    "native_step_limit": null,
+    "owner": "official_task_evaluator"
+   },
+   "backend": "robocoliseum",
+   "body_control": {
+    "chassis": false,
+    "chassis_odometry_available": false,
+    "chassis_state_source": "command_reference",
+    "chassis_unavailable_reason": "g2_chassis_control_unverified",
+    "head": true,
+    "waist": true
+   },
+   "bounded_wait": {
+    "available": true,
+    "max_native_steps": 256
+   },
+   "data_origin": "geniesim_corobot",
+   "default_motion_options": {
+    "gripper_tolerance_rad": null,
+    "ik_iterations": 60,
+    "joint_tolerance_rad": 0.02,
+    "max_joint_step_rad": 0.15,
+    "max_settle_rows": 0,
+    "orientation_tolerance_rad": 0.08726646259971647,
+    "position_tolerance_m": 0.01
+   },
+   "dual_arm": true,
+   "frame_id": "base_link",
+   "gripper": {
+    "aperture_m": null,
+    "command_closed": 0.0,
+    "command_open": -0.785,
+    "command_unit": "rad",
+    "measurement_unit": "rad"
+   },
+   "ik_objective": "injected_kinematic_model",
+   "max_timeout_s": 300.0,
+   "observation_profile": "rgbd_proprio_calibrated_v1",
+   "observer_video": false,
+   "observer_video_owner": "native_case_runner",
+   "path_kinds": [
+    "hold"
+   ],
+   "physics_clock": "native_owner",
+   "requires_pause_physics_during_inference": true,
+   "reset": false,
+   "robocoliseum_action": {
+    "available": true,
+    "command_kinds": [
+     "JOINT_ABS",
+     "EEF_ABS"
+    ],
+    "execution_semantics": "one row per reply; next sequential request acknowledges consumption, measured residuals establish arrival",
+    "max_horizon": 256
+   },
+   "robocoliseum_action_preview": {
+    "available": true,
+    "collision_check": false
+   },
+   "robot_information": {
+    "available": true
+   },
+   "robot_model_id": "G2_omnipicker",
+   "robot_variant": "G2_omnipicker",
+   "runtime_protocol": "robocoliseum-corobot-request-v1",
+   "task_check_interval_native_steps": 30,
+   "tcp_config_id": "G2_omnipicker/native-eef",
+   "unified_action": {
+    "available": true
+   }
+  },
+  "f_crsemb": {
+   "action_budget": {
+    "native_step_limit": null,
+    "owner": "official_task_evaluator"
+   },
+   "backend": "robocoliseum",
+   "body_control": {
+    "chassis": false,
+    "chassis_odometry_available": false,
+    "chassis_state_source": "command_reference",
+    "chassis_unavailable_reason": "g2_chassis_control_unverified",
+    "head": true,
+    "waist": true
+   },
+   "bounded_wait": {
+    "available": true,
+    "max_native_steps": 256
+   },
+   "data_origin": "geniesim_corobot",
+   "default_motion_options": {
+    "gripper_tolerance_rad": null,
+    "ik_iterations": 60,
+    "joint_tolerance_rad": 0.02,
+    "max_joint_step_rad": 0.15,
+    "max_settle_rows": 0,
+    "orientation_tolerance_rad": 0.08726646259971647,
+    "position_tolerance_m": 0.01
+   },
+   "dual_arm": true,
+   "frame_id": "base_link",
+   "gripper": {
+    "aperture_m": null,
+    "command_closed": 0.0,
+    "command_open": -0.785,
+    "command_unit": "rad",
+    "measurement_unit": "rad"
+   },
+   "ik_objective": "injected_kinematic_model",
+   "max_timeout_s": 300.0,
+   "observation_profile": "rgbd_proprio_calibrated_v1",
+   "observer_video": false,
+   "observer_video_owner": "native_case_runner",
+   "path_kinds": [
+    "hold"
+   ],
+   "physics_clock": "native_owner",
+   "requires_pause_physics_during_inference": true,
+   "reset": false,
+   "robocoliseum_action": {
+    "available": true,
+    "command_kinds": [
+     "JOINT_ABS",
+     "EEF_ABS"
+    ],
+    "execution_semantics": "one row per reply; next sequential request acknowledges consumption, measured residuals establish arrival",
+    "max_horizon": 256
+   },
+   "robocoliseum_action_preview": {
+    "available": true,
+    "collision_check": false
+   },
+   "robot_information": {
+    "available": true
+   },
+   "robot_model_id": "G2_omnipicker",
+   "robot_variant": "G2_omnipicker",
+   "runtime_protocol": "robocoliseum-corobot-request-v1",
+   "task_check_interval_native_steps": 30,
+   "tcp_config_id": "G2_omnipicker/native-eef",
+   "unified_action": {
+    "available": true
+   }
+  },
+  "f_finemanip": {
+   "action_budget": {
+    "native_step_limit": null,
+    "owner": "official_task_evaluator"
+   },
+   "backend": "robocoliseum",
+   "body_control": {
+    "chassis": false,
+    "chassis_odometry_available": false,
+    "chassis_state_source": "command_reference",
+    "chassis_unavailable_reason": "g2_chassis_control_unverified",
+    "head": true,
+    "waist": true
+   },
+   "bounded_wait": {
+    "available": true,
+    "max_native_steps": 256
+   },
+   "data_origin": "geniesim_corobot",
+   "default_motion_options": {
+    "gripper_tolerance_rad": null,
+    "ik_iterations": 60,
+    "joint_tolerance_rad": 0.02,
+    "max_joint_step_rad": 0.15,
+    "max_settle_rows": 0,
+    "orientation_tolerance_rad": 0.08726646259971647,
+    "position_tolerance_m": 0.01
+   },
+   "dual_arm": true,
+   "frame_id": "base_link",
+   "gripper": {
+    "aperture_m": null,
+    "command_closed": 0.0,
+    "command_open": -0.785,
+    "command_unit": "rad",
+    "measurement_unit": "rad",
+    "native_wire": {
+     "auriga_closed_rad": 0.0,
+     "auriga_open_rad": -0.785,
+     "ee_type": "zhiyuan_gripper_ctek90d",
+     "mapping": "linear",
+     "native_closed_rad": -0.91,
+     "native_open_rad": 0.0
+    }
+   },
+   "ik_objective": "injected_kinematic_model",
+   "max_timeout_s": 300.0,
+   "observation_profile": "rgbd_proprio_calibrated_v1",
+   "observer_video": false,
+   "observer_video_owner": "native_case_runner",
+   "path_kinds": [
+    "hold"
+   ],
+   "physics_clock": "native_owner",
+   "requires_pause_physics_during_inference": true,
+   "reset": false,
+   "robocoliseum_action": {
+    "available": true,
+    "command_kinds": [
+     "JOINT_ABS",
+     "EEF_ABS"
+    ],
+    "execution_semantics": "one row per reply; next sequential request acknowledges consumption, measured residuals establish arrival",
+    "max_horizon": 256
+   },
+   "robocoliseum_action_preview": {
+    "available": true,
+    "collision_check": false
+   },
+   "robot_information": {
+    "available": true
+   },
+   "robot_model_id": "G2_omnipicker",
+   "robot_variant": "G2_crsB_90d",
+   "runtime_protocol": "robocoliseum-corobot-request-v1",
+   "task_check_interval_native_steps": 30,
+   "tcp_config_id": "G2_omnipicker/native-eef",
+   "unified_action": {
+    "available": true
+   }
+  }
+ },
+ "command_schema": {
+  "additionalProperties": false,
+  "properties": {
+   "head": {
+    "additionalProperties": false,
+    "description": "Three absolute head joint targets in radians, native observed joint order; omitted means retain current targets.",
+    "properties": {
+     "kind": {
+      "const": "JOINT_ABS",
+      "default": "JOINT_ABS",
+      "type": "string"
+     },
+     "values": {
+      "items": {
+       "items": {
+        "type": "number"
+       },
+       "maxItems": 3,
+       "minItems": 3,
+       "type": "array"
+      },
+      "maxItems": 256,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "values"
+    ],
+    "type": "object"
+   },
+   "left_arm": {
+    "additionalProperties": false,
+    "properties": {
+     "base_link": {
+      "default": "base_link",
+      "description": "EEF pose coordinate frame. Ignored for joint targets; both EEF arms must share it.",
+      "enum": [
+       "base_link",
+       "arm_base_link"
+      ],
+      "type": "string"
+     },
+     "kind": {
+      "description": "Absolute seven-joint radians or native flange pose [x,y,z,qx,qy,qz,qw] in metres and unit xyzw. Both arms must use the same kind.",
+      "enum": [
+       "JOINT_ABS",
+       "EEF_ABS"
+      ],
+      "type": "string"
+     },
+     "values": {
+      "description": "One absolute target per row. Both arms and grippers must have identical row counts, 1\u2013256. Read measured residuals; dispatch is not arrival.",
+      "items": {
+       "items": {
+        "type": "number"
+       },
+       "maxItems": 7,
+       "minItems": 7,
+       "type": "array"
+      },
+      "maxItems": 256,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "kind",
+     "values"
+    ],
+    "type": "object"
+   },
+   "left_effector": {
+    "description": "Signed native gripper target radians per row: -0.785 open, 0 close. Keep the previous command to maintain a grasp; a measured aperture is not a commanded goal.",
+    "items": {
+     "items": {
+      "maximum": 0,
+      "minimum": -0.785,
+      "type": "number"
+     },
+     "maxItems": 1,
+     "minItems": 1,
+     "type": "array"
+    },
+    "maxItems": 256,
+    "minItems": 1,
+    "type": "array"
+   },
+   "right_arm": {
+    "additionalProperties": false,
+    "properties": {
+     "base_link": {
+      "default": "base_link",
+      "description": "EEF pose coordinate frame. Ignored for joint targets; both EEF arms must share it.",
+      "enum": [
+       "base_link",
+       "arm_base_link"
+      ],
+      "type": "string"
+     },
+     "kind": {
+      "description": "Absolute seven-joint radians or native flange pose [x,y,z,qx,qy,qz,qw] in metres and unit xyzw. Both arms must use the same kind.",
+      "enum": [
+       "JOINT_ABS",
+       "EEF_ABS"
+      ],
+      "type": "string"
+     },
+     "values": {
+      "description": "One absolute target per row. Both arms and grippers must have identical row counts, 1\u2013256. Read measured residuals; dispatch is not arrival.",
+      "items": {
+       "items": {
+        "type": "number"
+       },
+       "maxItems": 7,
+       "minItems": 7,
+       "type": "array"
+      },
+      "maxItems": 256,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "kind",
+     "values"
+    ],
+    "type": "object"
+   },
+   "right_effector": {
+    "description": "Signed native gripper target radians per row: -0.785 open, 0 close. Keep the previous command to maintain a grasp; a measured aperture is not a commanded goal.",
+    "items": {
+     "items": {
+      "maximum": 0,
+      "minimum": -0.785,
+      "type": "number"
+     },
+     "maxItems": 1,
+     "minItems": 1,
+     "type": "array"
+    },
+    "maxItems": 256,
+    "minItems": 1,
+    "type": "array"
+   },
+   "waist": {
+    "additionalProperties": false,
+    "description": "Five absolute waist joint targets in radians, native observed joint order; omitted means retain current targets. EEF commands cannot simultaneously move the waist.",
+    "properties": {
+     "kind": {
+      "const": "JOINT_ABS",
+      "default": "JOINT_ABS",
+      "type": "string"
+     },
+     "values": {
+      "items": {
+       "items": {
+        "type": "number"
+       },
+       "maxItems": 5,
+       "minItems": 5,
+       "type": "array"
+      },
+      "maxItems": 256,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "values"
+    ],
+    "type": "object"
+   },
+   "wheels": {
+    "additionalProperties": false,
+    "description": "Per-row base delta [forward_m,left_m,yaw_rad], relative to the start of that native row. Currently unavailable: this adapter has no verified native chassis-controller binding. A chassis_states command-reference field does not establish motor/controller availability. Omit this field; any wheels request is rejected before dispatch.",
+    "properties": {
+     "kind": {
+      "const": "POSE_DELTA",
+      "default": "POSE_DELTA",
+      "type": "string"
+     },
+     "values": {
+      "items": {
+       "items": {
+        "type": "number"
+       },
+       "maxItems": 3,
+       "minItems": 3,
+       "type": "array"
+      },
+      "maxItems": 256,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "values"
+    ],
+    "type": "object"
+   }
+  },
+  "required": [
+   "left_arm",
+   "right_arm",
+   "left_effector",
+   "right_effector"
+  ],
+  "type": "object"
+ },
+ "definition": {
+  "crsb90d_defaults": {
+   "description": "Preview and execute G2 absolute arm/gripper/body commands. All physical execution uses Harness.execute. Default preview is read-only; inspect planned joint targets, tolerances and current RGB before executing plan_id. EEF positions name the native flange, not ARX link6 or grasp centre. IK and limit checks do not prove collision clearance. Example: {mode:'preview',observation_id:'obs_1',stages:[{kind:'gripper',arm:'right',gripper_rad:0,hold_steps:20}]}",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "action_id": {
+      "description": "Historical action reference for inspect; physical IDs are assigned by the Harness tool invocation.",
+      "type": "string"
+     },
+     "command": {
+      "additionalProperties": false,
+      "properties": {
+       "head": {
+        "additionalProperties": false,
+        "description": "Three absolute head joint targets in radians, native observed joint order; omitted means retain current targets.",
+        "properties": {
+         "kind": {
+          "const": "JOINT_ABS",
+          "default": "JOINT_ABS",
+          "type": "string"
+         },
+         "values": {
+          "items": {
+           "items": {
+            "type": "number"
+           },
+           "maxItems": 3,
+           "minItems": 3,
+           "type": "array"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+         }
+        },
+        "required": [
+         "values"
+        ],
+        "type": "object"
+       },
+       "left_arm": {
+        "additionalProperties": false,
+        "properties": {
+         "base_link": {
+          "default": "base_link",
+          "description": "EEF pose coordinate frame. Ignored for joint targets; both EEF arms must share it.",
+          "enum": [
+           "base_link",
+           "arm_base_link"
+          ],
+          "type": "string"
+         },
+         "kind": {
+          "description": "Absolute seven-joint radians or native flange pose [x,y,z,qx,qy,qz,qw] in metres and unit xyzw. Both arms must use the same kind.",
+          "enum": [
+           "JOINT_ABS",
+           "EEF_ABS"
+          ],
+          "type": "string"
+         },
+         "values": {
+          "description": "One absolute target per row. Both arms and grippers must have identical row counts, 1\u2013256. Read measured residuals; dispatch is not arrival.",
+          "items": {
+           "items": {
+            "type": "number"
+           },
+           "maxItems": 7,
+           "minItems": 7,
+           "type": "array"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+         }
+        },
+        "required": [
+         "kind",
+         "values"
+        ],
+        "type": "object"
+       },
+       "left_effector": {
+        "description": "Signed native gripper target radians per row: -0.785 open, 0 close. Keep the previous command to maintain a grasp; a measured aperture is not a commanded goal.",
+        "items": {
+         "items": {
+          "maximum": 0,
+          "minimum": -0.785,
+          "type": "number"
+         },
+         "maxItems": 1,
+         "minItems": 1,
+         "type": "array"
+        },
+        "maxItems": 256,
+        "minItems": 1,
+        "type": "array"
+       },
+       "right_arm": {
+        "additionalProperties": false,
+        "properties": {
+         "base_link": {
+          "default": "base_link",
+          "description": "EEF pose coordinate frame. Ignored for joint targets; both EEF arms must share it.",
+          "enum": [
+           "base_link",
+           "arm_base_link"
+          ],
+          "type": "string"
+         },
+         "kind": {
+          "description": "Absolute seven-joint radians or native flange pose [x,y,z,qx,qy,qz,qw] in metres and unit xyzw. Both arms must use the same kind.",
+          "enum": [
+           "JOINT_ABS",
+           "EEF_ABS"
+          ],
+          "type": "string"
+         },
+         "values": {
+          "description": "One absolute target per row. Both arms and grippers must have identical row counts, 1\u2013256. Read measured residuals; dispatch is not arrival.",
+          "items": {
+           "items": {
+            "type": "number"
+           },
+           "maxItems": 7,
+           "minItems": 7,
+           "type": "array"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+         }
+        },
+        "required": [
+         "kind",
+         "values"
+        ],
+        "type": "object"
+       },
+       "right_effector": {
+        "description": "Signed native gripper target radians per row: -0.785 open, 0 close. Keep the previous command to maintain a grasp; a measured aperture is not a commanded goal.",
+        "items": {
+         "items": {
+          "maximum": 0,
+          "minimum": -0.785,
+          "type": "number"
+         },
+         "maxItems": 1,
+         "minItems": 1,
+         "type": "array"
+        },
+        "maxItems": 256,
+        "minItems": 1,
+        "type": "array"
+       },
+       "waist": {
+        "additionalProperties": false,
+        "description": "Five absolute waist joint targets in radians, native observed joint order; omitted means retain current targets. EEF commands cannot simultaneously move the waist.",
+        "properties": {
+         "kind": {
+          "const": "JOINT_ABS",
+          "default": "JOINT_ABS",
+          "type": "string"
+         },
+         "values": {
+          "items": {
+           "items": {
+            "type": "number"
+           },
+           "maxItems": 5,
+           "minItems": 5,
+           "type": "array"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+         }
+        },
+        "required": [
+         "values"
+        ],
+        "type": "object"
+       },
+       "wheels": {
+        "additionalProperties": false,
+        "description": "Per-row base delta [forward_m,left_m,yaw_rad], relative to the start of that native row. Currently unavailable: this adapter has no verified native chassis-controller binding. A chassis_states command-reference field does not establish motor/controller availability. Omit this field; any wheels request is rejected before dispatch.",
+        "properties": {
+         "kind": {
+          "const": "POSE_DELTA",
+          "default": "POSE_DELTA",
+          "type": "string"
+         },
+         "values": {
+          "items": {
+           "items": {
+            "type": "number"
+           },
+           "maxItems": 3,
+           "minItems": 3,
+           "type": "array"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+         }
+        },
+        "required": [
+         "values"
+        ],
+        "type": "object"
+       }
+      },
+      "required": [
+       "left_arm",
+       "right_arm",
+       "left_effector",
+       "right_effector"
+      ],
+      "type": "object"
+     },
+     "expected_cursor": {
+      "description": "Reviewed plan cursor; the one-shot G2 plan starts at 0.",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "expected_revision": {
+      "description": "Reviewed plan revision; a fresh G2 plan is revision 0.",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "gripper_tolerance_rad": {
+      "default": null,
+      "description": "Optional maximum absolute measured gripper error in radians at the final request target; null (default) reports error without requiring gripper arrival. Closing on an object may prevent reaching zero: choose null when contact is intended.",
+      "exclusiveMinimum": 0,
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "ik_iterations": {
+      "default": 60,
+      "description": "Maximum local vendor IK solves per EEF target; default 60, range 1\u20131000. Computation only; unreachable targets move nothing.",
+      "maximum": 1000,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "joint_tolerance_rad": {
+      "default": 0.02,
+      "description": "Maximum per-joint measured arrival error in radians; default 0.02. A missed target stops later command rows.",
+      "exclusiveMinimum": 0,
+      "type": "number"
+     },
+     "max_joint_step_rad": {
+      "default": 0.15,
+      "description": "Maximum joint-target increment per native action in radians; default 0.15. Targets are linearly interpolated in joint space, not Cartesian space.",
+      "exclusiveMinimum": 0,
+      "type": "number"
+     },
+     "max_settle_rows": {
+      "default": 0,
+      "description": "Maximum additional confirmed native rows holding the final request targets until joint_tolerance_rad and, when set, gripper_tolerance_rad are met; default 0 (no added rows), range 0\u2013255. Applies only after the complete requested route, not between stages. Earlier row errors still stop execution. Planned rows plus this allowance must not exceed 256. Every added row consumes the native task budget and the same action timeout; terminal/unknown/stop ends the action immediately. Relative wheels deltas are never replayed; settling is unavailable with wheels commands.",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "mode": {
+      "default": "preview",
+      "description": "preview plans without movement; direct previews then executes; execute consumes a cached plan; inspect reads a plan or action.",
+      "enum": [
+       "preview",
+       "direct",
+       "execute",
+       "inspect"
+      ],
+      "type": "string"
+     },
+     "observation_id": {
+      "description": "Current formal observation reference. Required when creating a plan.",
+      "type": "string"
+     },
+     "orientation_tolerance_rad": {
+      "default": 0.08726646259971647,
+      "description": "Maximum measured flange orientation error in radians; default 0.0872665 (5 degrees). Also bounds IK admission.",
+      "exclusiveMinimum": 0,
+      "type": "number"
+     },
+     "plan_id": {
+      "description": "Cached preview reference for execute/inspect. The original observation and exact planned command remain bound.",
+      "type": "string"
+     },
+     "position_tolerance_m": {
+      "default": 0.01,
+      "description": "Maximum measured flange position error in metres; default 0.01. Also bounds IK admission. No collision guarantee.",
+      "exclusiveMinimum": 0,
+      "type": "number"
+     },
+     "stages": {
+      "description": "Sequential G2 moves/jaw operations. Use command instead for explicitly synchronized dual-arm/body rows; do not provide both.",
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "arm": {
+         "description": "Arm to change; the other arm retains its measured joints and last commanded gripper.",
+         "enum": [
+          "left",
+          "right"
+         ],
+         "type": "string"
+        },
+        "grasp_position_m": {
+         "description": "Absolute selected contact/grasp point in base_link metres. Requires your explicit calibrated tool_offset_local_m; no ARX or generic G2 offset is assumed.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 3,
+         "minItems": 3,
+         "type": "array"
+        },
+        "gripper_rad": {
+         "description": "Signed native jaw target in radians: -0.785 open, 0 closed. Required for gripper, optional otherwise. On a move this command applies throughout the interpolated movement; use a separate gripper stage for after-arrival closure. Omission retains the previous command.",
+         "maximum": 0,
+         "minimum": -0.785,
+         "type": "number"
+        },
+        "hold_steps": {
+         "default": 1,
+         "description": "Repeat this target for this many native control rows, including the first. Default 1; additional rows spend official task budget. Use measured jaw feedback to decide whether more holding is needed.",
+         "maximum": 256,
+         "minimum": 1,
+         "type": "integer"
+        },
+        "kind": {
+         "description": "move sets a native flange pose, joint sets seven joint angles, gripper changes only the jaw.",
+         "enum": [
+          "move",
+          "joint",
+          "gripper"
+         ],
+         "type": "string"
+        },
+        "position_m": {
+         "description": "Absolute native flange position in base_link metres. For move, provide this or grasp_position_m, never both.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 3,
+         "minItems": 3,
+         "type": "array"
+        },
+        "q_rad": {
+         "description": "Absolute seven arm joints in radians, in observed joint order. Required for joint.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 7,
+         "minItems": 7,
+         "type": "array"
+        },
+        "quaternion_xyzw": {
+         "description": "Unit xyzw flange orientation in base_link. Required for move; angles are not ARX grasp angles.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 4,
+         "minItems": 4,
+         "type": "array"
+        },
+        "tool_offset_local_m": {
+         "description": "Flange-to-selected-contact vector expressed in the native flange frame, metres. Required only with grasp_position_m; obtain it from verified robot/tool geometry. The quaternion rotates this vector exactly once.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 3,
+         "minItems": 3,
+         "type": "array"
+        }
+       },
+       "required": [
+        "arm",
+        "kind"
+       ],
+       "type": "object"
+      },
+      "maxItems": 32,
+      "minItems": 1,
+      "type": "array"
+     },
+     "timeout_s": {
+      "default": 60,
+      "description": "Maximum execution wait in seconds for this action, including all rows; default 60. A timed-out dispatch is not automatically retried.",
+      "exclusiveMinimum": 0,
+      "maximum": 300,
+      "type": "number"
+     }
+    },
+    "type": "object"
+   },
+   "name": "robot_action",
+   "type": "function"
+  },
+  "defaults": {
+   "description": "Preview and execute G2 absolute arm/gripper/body commands. All physical execution uses Harness.execute. Default preview is read-only; inspect planned joint targets, tolerances and current RGB before executing plan_id. EEF positions name the native flange, not ARX link6 or grasp centre. IK and limit checks do not prove collision clearance. Example: {mode:'preview',observation_id:'obs_1',stages:[{kind:'gripper',arm:'right',gripper_rad:0,hold_steps:20}]}",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "action_id": {
+      "description": "Historical action reference for inspect; physical IDs are assigned by the Harness tool invocation.",
+      "type": "string"
+     },
+     "command": {
+      "additionalProperties": false,
+      "properties": {
+       "head": {
+        "additionalProperties": false,
+        "description": "Three absolute head joint targets in radians, native observed joint order; omitted means retain current targets.",
+        "properties": {
+         "kind": {
+          "const": "JOINT_ABS",
+          "default": "JOINT_ABS",
+          "type": "string"
+         },
+         "values": {
+          "items": {
+           "items": {
+            "type": "number"
+           },
+           "maxItems": 3,
+           "minItems": 3,
+           "type": "array"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+         }
+        },
+        "required": [
+         "values"
+        ],
+        "type": "object"
+       },
+       "left_arm": {
+        "additionalProperties": false,
+        "properties": {
+         "base_link": {
+          "default": "base_link",
+          "description": "EEF pose coordinate frame. Ignored for joint targets; both EEF arms must share it.",
+          "enum": [
+           "base_link",
+           "arm_base_link"
+          ],
+          "type": "string"
+         },
+         "kind": {
+          "description": "Absolute seven-joint radians or native flange pose [x,y,z,qx,qy,qz,qw] in metres and unit xyzw. Both arms must use the same kind.",
+          "enum": [
+           "JOINT_ABS",
+           "EEF_ABS"
+          ],
+          "type": "string"
+         },
+         "values": {
+          "description": "One absolute target per row. Both arms and grippers must have identical row counts, 1\u2013256. Read measured residuals; dispatch is not arrival.",
+          "items": {
+           "items": {
+            "type": "number"
+           },
+           "maxItems": 7,
+           "minItems": 7,
+           "type": "array"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+         }
+        },
+        "required": [
+         "kind",
+         "values"
+        ],
+        "type": "object"
+       },
+       "left_effector": {
+        "description": "Signed native gripper target radians per row: -0.785 open, 0 close. Keep the previous command to maintain a grasp; a measured aperture is not a commanded goal.",
+        "items": {
+         "items": {
+          "maximum": 0,
+          "minimum": -0.785,
+          "type": "number"
+         },
+         "maxItems": 1,
+         "minItems": 1,
+         "type": "array"
+        },
+        "maxItems": 256,
+        "minItems": 1,
+        "type": "array"
+       },
+       "right_arm": {
+        "additionalProperties": false,
+        "properties": {
+         "base_link": {
+          "default": "base_link",
+          "description": "EEF pose coordinate frame. Ignored for joint targets; both EEF arms must share it.",
+          "enum": [
+           "base_link",
+           "arm_base_link"
+          ],
+          "type": "string"
+         },
+         "kind": {
+          "description": "Absolute seven-joint radians or native flange pose [x,y,z,qx,qy,qz,qw] in metres and unit xyzw. Both arms must use the same kind.",
+          "enum": [
+           "JOINT_ABS",
+           "EEF_ABS"
+          ],
+          "type": "string"
+         },
+         "values": {
+          "description": "One absolute target per row. Both arms and grippers must have identical row counts, 1\u2013256. Read measured residuals; dispatch is not arrival.",
+          "items": {
+           "items": {
+            "type": "number"
+           },
+           "maxItems": 7,
+           "minItems": 7,
+           "type": "array"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+         }
+        },
+        "required": [
+         "kind",
+         "values"
+        ],
+        "type": "object"
+       },
+       "right_effector": {
+        "description": "Signed native gripper target radians per row: -0.785 open, 0 close. Keep the previous command to maintain a grasp; a measured aperture is not a commanded goal.",
+        "items": {
+         "items": {
+          "maximum": 0,
+          "minimum": -0.785,
+          "type": "number"
+         },
+         "maxItems": 1,
+         "minItems": 1,
+         "type": "array"
+        },
+        "maxItems": 256,
+        "minItems": 1,
+        "type": "array"
+       },
+       "waist": {
+        "additionalProperties": false,
+        "description": "Five absolute waist joint targets in radians, native observed joint order; omitted means retain current targets. EEF commands cannot simultaneously move the waist.",
+        "properties": {
+         "kind": {
+          "const": "JOINT_ABS",
+          "default": "JOINT_ABS",
+          "type": "string"
+         },
+         "values": {
+          "items": {
+           "items": {
+            "type": "number"
+           },
+           "maxItems": 5,
+           "minItems": 5,
+           "type": "array"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+         }
+        },
+        "required": [
+         "values"
+        ],
+        "type": "object"
+       },
+       "wheels": {
+        "additionalProperties": false,
+        "description": "Per-row base delta [forward_m,left_m,yaw_rad], relative to the start of that native row. Currently unavailable: this adapter has no verified native chassis-controller binding. A chassis_states command-reference field does not establish motor/controller availability. Omit this field; any wheels request is rejected before dispatch.",
+        "properties": {
+         "kind": {
+          "const": "POSE_DELTA",
+          "default": "POSE_DELTA",
+          "type": "string"
+         },
+         "values": {
+          "items": {
+           "items": {
+            "type": "number"
+           },
+           "maxItems": 3,
+           "minItems": 3,
+           "type": "array"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+         }
+        },
+        "required": [
+         "values"
+        ],
+        "type": "object"
+       }
+      },
+      "required": [
+       "left_arm",
+       "right_arm",
+       "left_effector",
+       "right_effector"
+      ],
+      "type": "object"
+     },
+     "expected_cursor": {
+      "description": "Reviewed plan cursor; the one-shot G2 plan starts at 0.",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "expected_revision": {
+      "description": "Reviewed plan revision; a fresh G2 plan is revision 0.",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "gripper_tolerance_rad": {
+      "default": null,
+      "description": "Optional maximum absolute measured gripper error in radians at the final request target; null (default) reports error without requiring gripper arrival. Closing on an object may prevent reaching zero: choose null when contact is intended.",
+      "exclusiveMinimum": 0,
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "ik_iterations": {
+      "default": 60,
+      "description": "Maximum local vendor IK solves per EEF target; default 60, range 1\u20131000. Computation only; unreachable targets move nothing.",
+      "maximum": 1000,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "joint_tolerance_rad": {
+      "default": 0.02,
+      "description": "Maximum per-joint measured arrival error in radians; default 0.02. A missed target stops later command rows.",
+      "exclusiveMinimum": 0,
+      "type": "number"
+     },
+     "max_joint_step_rad": {
+      "default": 0.15,
+      "description": "Maximum joint-target increment per native action in radians; default 0.15. Targets are linearly interpolated in joint space, not Cartesian space.",
+      "exclusiveMinimum": 0,
+      "type": "number"
+     },
+     "max_settle_rows": {
+      "default": 0,
+      "description": "Maximum additional confirmed native rows holding the final request targets until joint_tolerance_rad and, when set, gripper_tolerance_rad are met; default 0 (no added rows), range 0\u2013255. Applies only after the complete requested route, not between stages. Earlier row errors still stop execution. Planned rows plus this allowance must not exceed 256. Every added row consumes the native task budget and the same action timeout; terminal/unknown/stop ends the action immediately. Relative wheels deltas are never replayed; settling is unavailable with wheels commands.",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "mode": {
+      "default": "preview",
+      "description": "preview plans without movement; direct previews then executes; execute consumes a cached plan; inspect reads a plan or action.",
+      "enum": [
+       "preview",
+       "direct",
+       "execute",
+       "inspect"
+      ],
+      "type": "string"
+     },
+     "observation_id": {
+      "description": "Current formal observation reference. Required when creating a plan.",
+      "type": "string"
+     },
+     "orientation_tolerance_rad": {
+      "default": 0.08726646259971647,
+      "description": "Maximum measured flange orientation error in radians; default 0.0872665 (5 degrees). Also bounds IK admission.",
+      "exclusiveMinimum": 0,
+      "type": "number"
+     },
+     "plan_id": {
+      "description": "Cached preview reference for execute/inspect. The original observation and exact planned command remain bound.",
+      "type": "string"
+     },
+     "position_tolerance_m": {
+      "default": 0.01,
+      "description": "Maximum measured flange position error in metres; default 0.01. Also bounds IK admission. No collision guarantee.",
+      "exclusiveMinimum": 0,
+      "type": "number"
+     },
+     "stages": {
+      "description": "Sequential G2 moves/jaw operations. Use command instead for explicitly synchronized dual-arm/body rows; do not provide both.",
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "arm": {
+         "description": "Arm to change; the other arm retains its measured joints and last commanded gripper.",
+         "enum": [
+          "left",
+          "right"
+         ],
+         "type": "string"
+        },
+        "grasp_position_m": {
+         "description": "Absolute selected contact/grasp point in base_link metres. Requires your explicit calibrated tool_offset_local_m; no ARX or generic G2 offset is assumed.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 3,
+         "minItems": 3,
+         "type": "array"
+        },
+        "gripper_rad": {
+         "description": "Signed native jaw target in radians: -0.785 open, 0 closed. Required for gripper, optional otherwise. On a move this command applies throughout the interpolated movement; use a separate gripper stage for after-arrival closure. Omission retains the previous command.",
+         "maximum": 0,
+         "minimum": -0.785,
+         "type": "number"
+        },
+        "hold_steps": {
+         "default": 1,
+         "description": "Repeat this target for this many native control rows, including the first. Default 1; additional rows spend official task budget. Use measured jaw feedback to decide whether more holding is needed.",
+         "maximum": 256,
+         "minimum": 1,
+         "type": "integer"
+        },
+        "kind": {
+         "description": "move sets a native flange pose, joint sets seven joint angles, gripper changes only the jaw.",
+         "enum": [
+          "move",
+          "joint",
+          "gripper"
+         ],
+         "type": "string"
+        },
+        "position_m": {
+         "description": "Absolute native flange position in base_link metres. For move, provide this or grasp_position_m, never both.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 3,
+         "minItems": 3,
+         "type": "array"
+        },
+        "q_rad": {
+         "description": "Absolute seven arm joints in radians, in observed joint order. Required for joint.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 7,
+         "minItems": 7,
+         "type": "array"
+        },
+        "quaternion_xyzw": {
+         "description": "Unit xyzw flange orientation in base_link. Required for move; angles are not ARX grasp angles.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 4,
+         "minItems": 4,
+         "type": "array"
+        },
+        "tool_offset_local_m": {
+         "description": "Flange-to-selected-contact vector expressed in the native flange frame, metres. Required only with grasp_position_m; obtain it from verified robot/tool geometry. The quaternion rotates this vector exactly once.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 3,
+         "minItems": 3,
+         "type": "array"
+        }
+       },
+       "required": [
+        "arm",
+        "kind"
+       ],
+       "type": "object"
+      },
+      "maxItems": 32,
+      "minItems": 1,
+      "type": "array"
+     },
+     "timeout_s": {
+      "default": 60,
+      "description": "Maximum execution wait in seconds for this action, including all rows; default 60. A timed-out dispatch is not automatically retried.",
+      "exclusiveMinimum": 0,
+      "maximum": 300,
+      "type": "number"
+     }
+    },
+    "type": "object"
+   },
+   "name": "robot_action",
+   "type": "function"
+  },
+  "f_crsemb": {
+   "description": "Preview and execute G2 absolute arm/gripper/body commands. All physical execution uses Harness.execute. Default preview is read-only; inspect planned joint targets, tolerances and current RGB before executing plan_id. EEF positions name the native flange, not ARX link6 or grasp centre. IK and limit checks do not prove collision clearance. Example: {mode:'preview',observation_id:'obs_1',stages:[{kind:'gripper',arm:'right',gripper_rad:0,hold_steps:20}]}",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "action_id": {
+      "description": "Historical action reference for inspect; physical IDs are assigned by the Harness tool invocation.",
+      "type": "string"
+     },
+     "command": {
+      "additionalProperties": false,
+      "properties": {
+       "head": {
+        "additionalProperties": false,
+        "description": "Three absolute head joint targets in radians, native observed joint order; omitted means retain current targets.",
+        "properties": {
+         "kind": {
+          "const": "JOINT_ABS",
+          "default": "JOINT_ABS",
+          "type": "string"
+         },
+         "values": {
+          "items": {
+           "items": {
+            "type": "number"
+           },
+           "maxItems": 3,
+           "minItems": 3,
+           "type": "array"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+         }
+        },
+        "required": [
+         "values"
+        ],
+        "type": "object"
+       },
+       "left_arm": {
+        "additionalProperties": false,
+        "properties": {
+         "base_link": {
+          "default": "base_link",
+          "description": "EEF pose coordinate frame. Ignored for joint targets; both EEF arms must share it.",
+          "enum": [
+           "base_link",
+           "arm_base_link"
+          ],
+          "type": "string"
+         },
+         "kind": {
+          "description": "Absolute seven-joint radians or native flange pose [x,y,z,qx,qy,qz,qw] in metres and unit xyzw. Both arms must use the same kind.",
+          "enum": [
+           "JOINT_ABS",
+           "EEF_ABS"
+          ],
+          "type": "string"
+         },
+         "values": {
+          "description": "One absolute target per row. Both arms and grippers must have identical row counts, 1\u2013256. Read measured residuals; dispatch is not arrival.",
+          "items": {
+           "items": {
+            "type": "number"
+           },
+           "maxItems": 7,
+           "minItems": 7,
+           "type": "array"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+         }
+        },
+        "required": [
+         "kind",
+         "values"
+        ],
+        "type": "object"
+       },
+       "left_effector": {
+        "description": "Signed native gripper target radians per row: -0.785 open, 0 close. Keep the previous command to maintain a grasp; a measured aperture is not a commanded goal.",
+        "items": {
+         "items": {
+          "maximum": 0,
+          "minimum": -0.785,
+          "type": "number"
+         },
+         "maxItems": 1,
+         "minItems": 1,
+         "type": "array"
+        },
+        "maxItems": 256,
+        "minItems": 1,
+        "type": "array"
+       },
+       "right_arm": {
+        "additionalProperties": false,
+        "properties": {
+         "base_link": {
+          "default": "base_link",
+          "description": "EEF pose coordinate frame. Ignored for joint targets; both EEF arms must share it.",
+          "enum": [
+           "base_link",
+           "arm_base_link"
+          ],
+          "type": "string"
+         },
+         "kind": {
+          "description": "Absolute seven-joint radians or native flange pose [x,y,z,qx,qy,qz,qw] in metres and unit xyzw. Both arms must use the same kind.",
+          "enum": [
+           "JOINT_ABS",
+           "EEF_ABS"
+          ],
+          "type": "string"
+         },
+         "values": {
+          "description": "One absolute target per row. Both arms and grippers must have identical row counts, 1\u2013256. Read measured residuals; dispatch is not arrival.",
+          "items": {
+           "items": {
+            "type": "number"
+           },
+           "maxItems": 7,
+           "minItems": 7,
+           "type": "array"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+         }
+        },
+        "required": [
+         "kind",
+         "values"
+        ],
+        "type": "object"
+       },
+       "right_effector": {
+        "description": "Signed native gripper target radians per row: -0.785 open, 0 close. Keep the previous command to maintain a grasp; a measured aperture is not a commanded goal.",
+        "items": {
+         "items": {
+          "maximum": 0,
+          "minimum": -0.785,
+          "type": "number"
+         },
+         "maxItems": 1,
+         "minItems": 1,
+         "type": "array"
+        },
+        "maxItems": 256,
+        "minItems": 1,
+        "type": "array"
+       },
+       "waist": {
+        "additionalProperties": false,
+        "description": "Five absolute waist joint targets in radians, native observed joint order; omitted means retain current targets. EEF commands cannot simultaneously move the waist.",
+        "properties": {
+         "kind": {
+          "const": "JOINT_ABS",
+          "default": "JOINT_ABS",
+          "type": "string"
+         },
+         "values": {
+          "items": {
+           "items": {
+            "type": "number"
+           },
+           "maxItems": 5,
+           "minItems": 5,
+           "type": "array"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+         }
+        },
+        "required": [
+         "values"
+        ],
+        "type": "object"
+       },
+       "wheels": {
+        "additionalProperties": false,
+        "description": "Per-row base delta [forward_m,left_m,yaw_rad], relative to the start of that native row. Currently unavailable: this adapter has no verified native chassis-controller binding. A chassis_states command-reference field does not establish motor/controller availability. Omit this field; any wheels request is rejected before dispatch.",
+        "properties": {
+         "kind": {
+          "const": "POSE_DELTA",
+          "default": "POSE_DELTA",
+          "type": "string"
+         },
+         "values": {
+          "items": {
+           "items": {
+            "type": "number"
+           },
+           "maxItems": 3,
+           "minItems": 3,
+           "type": "array"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+         }
+        },
+        "required": [
+         "values"
+        ],
+        "type": "object"
+       }
+      },
+      "required": [
+       "left_arm",
+       "right_arm",
+       "left_effector",
+       "right_effector"
+      ],
+      "type": "object"
+     },
+     "expected_cursor": {
+      "description": "Reviewed plan cursor; the one-shot G2 plan starts at 0.",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "expected_revision": {
+      "description": "Reviewed plan revision; a fresh G2 plan is revision 0.",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "gripper_tolerance_rad": {
+      "default": null,
+      "description": "Optional maximum absolute measured gripper error in radians at the final request target; null (default) reports error without requiring gripper arrival. Closing on an object may prevent reaching zero: choose null when contact is intended.",
+      "exclusiveMinimum": 0,
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "ik_iterations": {
+      "default": 60,
+      "description": "Maximum local vendor IK solves per EEF target; default 60, range 1\u20131000. Computation only; unreachable targets move nothing.",
+      "maximum": 1000,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "ik_seed_max_joint_change_rad": {
+      "description": "Optional bound in rad, 0.01\u20136.283, for ik_seeds='multi': an alternate-seed solution that changes any joint by more than this from the chain seed (see ik_seeds) is not used; seeds it excluded are listed under over_max_joint_change on the row's preview.ik_seeding entry (rescued or refused_after_seeds). Default: no bound.",
+      "maximum": 6.283185307179586,
+      "minimum": 0.01,
+      "type": "number"
+     },
+     "ik_seeds": {
+      "default": "multi",
+      "description": "EEF IK seeding. The chain seed is the measured joints for the first row, then the previous row's solution. 'multi' (default): a row whose chain-seed solution is refused is solved again from the measured, episode-start and joint-limit-centre joints; rows the chain seed admits never change. The chosen solution is, in order: admissible; inside joint limits; inside [-pi, pi]; smallest residual relative to the tolerances; smallest max joint change from the chain seed; earlier seed. Rescued rows are listed in preview.ik_seeding with max_joint_change_rad (IK checks no collisions). 'single' disables this.",
+      "enum": [
+       "single",
+       "multi"
+      ],
+      "type": "string"
+     },
+     "joint_tolerance_rad": {
+      "default": 0.02,
+      "description": "Maximum per-joint measured arrival error in radians; default 0.02. A missed target stops later command rows.",
+      "exclusiveMinimum": 0,
+      "type": "number"
+     },
+     "max_alternatives": {
+      "default": 4,
+      "description": "When IK refuses an EEF target, search nearby poses for the first refused row and report up to this many reachable ones in preview.alternatives; default 4, 0 disables the search. Nothing moves: preview the one you choose. Families, in order, each reporting its first reachable value: base_z_offset_m (target point moved along the command frame z axis by [0.03, 0.06, -0.03] m); tilt_about_flange_x_deg and tilt_about_flange_y_deg (orientation rotated about the target's own flange x or y axis through the target point by [15, -15, 30, -30] deg); yaw_about_frame_z_deg (rotated about the command frame z axis through the target point by [20, -20, 40, -40] deg). The target point is the eef_reference point when that option exists, else the flange. Reachable means the request's own tolerances and native joint limits. Alternatives use the same command frame and reference as the request. Waist changes are not searched. Costs IK computation only.",
+      "maximum": 4,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "max_joint_step_rad": {
+      "default": 0.15,
+      "description": "Maximum joint-target increment per native action in radians; default 0.15. Targets are linearly interpolated in joint space, not Cartesian space.",
+      "exclusiveMinimum": 0,
+      "type": "number"
+     },
+     "max_settle_rows": {
+      "default": 0,
+      "description": "Maximum additional confirmed native rows holding the final request targets until joint_tolerance_rad and, when set, gripper_tolerance_rad are met; default 0 (no added rows), range 0\u2013255. Applies only after the complete requested route, not between stages. Earlier row errors still stop execution. Planned rows plus this allowance must not exceed 256. Every added row consumes the native task budget and the same action timeout; terminal/unknown/stop ends the action immediately. Relative wheels deltas are never replayed; settling is unavailable with wheels commands.",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "mode": {
+      "default": "preview",
+      "description": "preview plans without movement; direct previews then executes; execute consumes a cached plan; inspect reads a plan or action.",
+      "enum": [
+       "preview",
+       "direct",
+       "execute",
+       "inspect"
+      ],
+      "type": "string"
+     },
+     "observation_id": {
+      "description": "Current formal observation reference. Required when creating a plan.",
+      "type": "string"
+     },
+     "orientation_tolerance_rad": {
+      "default": 0.08726646259971647,
+      "description": "Maximum measured flange orientation error in radians; default 0.0872665 (5 degrees). Also bounds IK admission.",
+      "exclusiveMinimum": 0,
+      "type": "number"
+     },
+     "plan_id": {
+      "description": "Cached preview reference for execute/inspect. The original observation and exact planned command remain bound.",
+      "type": "string"
+     },
+     "position_tolerance_m": {
+      "default": 0.01,
+      "description": "Maximum measured flange position error in metres; default 0.01. Also bounds IK admission. No collision guarantee.",
+      "exclusiveMinimum": 0,
+      "type": "number"
+     },
+     "stages": {
+      "description": "Sequential G2 moves/jaw operations. Use command instead for explicitly synchronized dual-arm/body rows; do not provide both.",
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "arm": {
+         "description": "Arm to change; the other arm retains its measured joints and last commanded gripper.",
+         "enum": [
+          "left",
+          "right"
+         ],
+         "type": "string"
+        },
+        "grasp_position_m": {
+         "description": "Absolute selected contact/grasp point in base_link metres. Requires your explicit calibrated tool_offset_local_m; no ARX or generic G2 offset is assumed.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 3,
+         "minItems": 3,
+         "type": "array"
+        },
+        "gripper_rad": {
+         "description": "Signed native jaw target in radians: -0.785 open, 0 closed. Required for gripper, optional otherwise. On a move this command applies throughout the interpolated movement; use a separate gripper stage for after-arrival closure. Omission retains the previous command.",
+         "maximum": 0,
+         "minimum": -0.785,
+         "type": "number"
+        },
+        "hold_steps": {
+         "default": 1,
+         "description": "Repeat this target for this many native control rows, including the first. Default 1; additional rows spend official task budget. Use measured jaw feedback to decide whether more holding is needed.",
+         "maximum": 256,
+         "minimum": 1,
+         "type": "integer"
+        },
+        "kind": {
+         "description": "move sets a native flange pose, joint sets seven joint angles, gripper changes only the jaw.",
+         "enum": [
+          "move",
+          "joint",
+          "gripper"
+         ],
+         "type": "string"
+        },
+        "position_m": {
+         "description": "Absolute native flange position in base_link metres. For move, provide this or grasp_position_m, never both.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 3,
+         "minItems": 3,
+         "type": "array"
+        },
+        "q_rad": {
+         "description": "Absolute seven arm joints in radians, in observed joint order. Required for joint.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 7,
+         "minItems": 7,
+         "type": "array"
+        },
+        "quaternion_xyzw": {
+         "description": "Unit xyzw flange orientation in base_link. Required for move; angles are not ARX grasp angles.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 4,
+         "minItems": 4,
+         "type": "array"
+        },
+        "tool_offset_local_m": {
+         "description": "Flange-to-selected-contact vector expressed in the native flange frame, metres. Required only with grasp_position_m; obtain it from verified robot/tool geometry. The quaternion rotates this vector exactly once.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 3,
+         "minItems": 3,
+         "type": "array"
+        }
+       },
+       "required": [
+        "arm",
+        "kind"
+       ],
+       "type": "object"
+      },
+      "maxItems": 32,
+      "minItems": 1,
+      "type": "array"
+     },
+     "timeout_s": {
+      "default": 60,
+      "description": "Maximum execution wait in seconds for this action, including all rows; default 60. A timed-out dispatch is not automatically retried.",
+      "exclusiveMinimum": 0,
+      "maximum": 300,
+      "type": "number"
+     }
+    },
+    "type": "object"
+   },
+   "name": "robot_action",
+   "type": "function"
+  },
+  "f_finemanip": {
+   "description": "Preview and execute G2 absolute arm/gripper/body commands. All physical execution uses Harness.execute. Default preview is read-only; inspect planned joint targets, tolerances and current RGB before executing plan_id. EEF positions name the native flange, not ARX link6 or grasp centre. IK and limit checks do not prove collision clearance. Example: {mode:'preview',observation_id:'obs_1',stages:[{kind:'gripper',arm:'right',gripper_rad:0,hold_steps:20}]}",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "action_id": {
+      "description": "Historical action reference for inspect; physical IDs are assigned by the Harness tool invocation.",
+      "type": "string"
+     },
+     "command": {
+      "additionalProperties": false,
+      "properties": {
+       "head": {
+        "additionalProperties": false,
+        "description": "Three absolute head joint targets in radians, native observed joint order; omitted means retain current targets.",
+        "properties": {
+         "kind": {
+          "const": "JOINT_ABS",
+          "default": "JOINT_ABS",
+          "type": "string"
+         },
+         "values": {
+          "items": {
+           "items": {
+            "type": "number"
+           },
+           "maxItems": 3,
+           "minItems": 3,
+           "type": "array"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+         }
+        },
+        "required": [
+         "values"
+        ],
+        "type": "object"
+       },
+       "left_arm": {
+        "additionalProperties": false,
+        "properties": {
+         "base_link": {
+          "default": "base_link",
+          "description": "EEF pose coordinate frame. Ignored for joint targets; both EEF arms must share it.",
+          "enum": [
+           "base_link",
+           "arm_base_link"
+          ],
+          "type": "string"
+         },
+         "kind": {
+          "description": "Absolute seven-joint radians or native flange pose [x,y,z,qx,qy,qz,qw] in metres and unit xyzw. Both arms must use the same kind.",
+          "enum": [
+           "JOINT_ABS",
+           "EEF_ABS"
+          ],
+          "type": "string"
+         },
+         "values": {
+          "description": "One absolute target per row. Both arms and grippers must have identical row counts, 1\u2013256. Read measured residuals; dispatch is not arrival.",
+          "items": {
+           "items": {
+            "type": "number"
+           },
+           "maxItems": 7,
+           "minItems": 7,
+           "type": "array"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+         }
+        },
+        "required": [
+         "kind",
+         "values"
+        ],
+        "type": "object"
+       },
+       "left_effector": {
+        "description": "Signed native gripper target radians per row: -0.785 open, 0 close. Keep the previous command to maintain a grasp; a measured aperture is not a commanded goal.",
+        "items": {
+         "items": {
+          "maximum": 0,
+          "minimum": -0.785,
+          "type": "number"
+         },
+         "maxItems": 1,
+         "minItems": 1,
+         "type": "array"
+        },
+        "maxItems": 256,
+        "minItems": 1,
+        "type": "array"
+       },
+       "right_arm": {
+        "additionalProperties": false,
+        "properties": {
+         "base_link": {
+          "default": "base_link",
+          "description": "EEF pose coordinate frame. Ignored for joint targets; both EEF arms must share it.",
+          "enum": [
+           "base_link",
+           "arm_base_link"
+          ],
+          "type": "string"
+         },
+         "kind": {
+          "description": "Absolute seven-joint radians or native flange pose [x,y,z,qx,qy,qz,qw] in metres and unit xyzw. Both arms must use the same kind.",
+          "enum": [
+           "JOINT_ABS",
+           "EEF_ABS"
+          ],
+          "type": "string"
+         },
+         "values": {
+          "description": "One absolute target per row. Both arms and grippers must have identical row counts, 1\u2013256. Read measured residuals; dispatch is not arrival.",
+          "items": {
+           "items": {
+            "type": "number"
+           },
+           "maxItems": 7,
+           "minItems": 7,
+           "type": "array"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+         }
+        },
+        "required": [
+         "kind",
+         "values"
+        ],
+        "type": "object"
+       },
+       "right_effector": {
+        "description": "Signed native gripper target radians per row: -0.785 open, 0 close. Keep the previous command to maintain a grasp; a measured aperture is not a commanded goal.",
+        "items": {
+         "items": {
+          "maximum": 0,
+          "minimum": -0.785,
+          "type": "number"
+         },
+         "maxItems": 1,
+         "minItems": 1,
+         "type": "array"
+        },
+        "maxItems": 256,
+        "minItems": 1,
+        "type": "array"
+       },
+       "waist": {
+        "additionalProperties": false,
+        "description": "Five absolute waist joint targets in radians, native observed joint order; omitted means retain current targets. EEF commands cannot simultaneously move the waist.",
+        "properties": {
+         "kind": {
+          "const": "JOINT_ABS",
+          "default": "JOINT_ABS",
+          "type": "string"
+         },
+         "values": {
+          "items": {
+           "items": {
+            "type": "number"
+           },
+           "maxItems": 5,
+           "minItems": 5,
+           "type": "array"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+         }
+        },
+        "required": [
+         "values"
+        ],
+        "type": "object"
+       },
+       "wheels": {
+        "additionalProperties": false,
+        "description": "Per-row base delta [forward_m,left_m,yaw_rad], relative to the start of that native row. Currently unavailable: this adapter has no verified native chassis-controller binding. A chassis_states command-reference field does not establish motor/controller availability. Omit this field; any wheels request is rejected before dispatch.",
+        "properties": {
+         "kind": {
+          "const": "POSE_DELTA",
+          "default": "POSE_DELTA",
+          "type": "string"
+         },
+         "values": {
+          "items": {
+           "items": {
+            "type": "number"
+           },
+           "maxItems": 3,
+           "minItems": 3,
+           "type": "array"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+         }
+        },
+        "required": [
+         "values"
+        ],
+        "type": "object"
+       }
+      },
+      "required": [
+       "left_arm",
+       "right_arm",
+       "left_effector",
+       "right_effector"
+      ],
+      "type": "object"
+     },
+     "eef_reference": {
+      "default": "flange",
+      "description": "Point named by EEF targets: every EEF_ABS command row and the position_m of every move stage. 'flange' (default) is the native arm_*_end_link pose reported as robot_state ee_pose. 'pinch_point' is the jaw pinch point, the midpoint of the closed finger pads: 0.2095 m along the flange +z axis, with the flange's orientation; thin or flat objects are pinched there. Each target is converted before IK: flange_position = target_position - R(quaternion_xyzw)\u00b7[0,0,offset]. Tolerances, IK admission and endpoint_residuals still bound the flange; preview.eef_reference adds the planned reference-point position error of the last row and the execution receipt adds the measured reference_point_residuals. Cannot be combined with grasp_position_m.",
+      "enum": [
+       "flange",
+       "pinch_point"
+      ],
+      "type": "string"
+     },
+     "expected_cursor": {
+      "description": "Reviewed plan cursor; the one-shot G2 plan starts at 0.",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "expected_revision": {
+      "description": "Reviewed plan revision; a fresh G2 plan is revision 0.",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "gripper_tolerance_rad": {
+      "default": null,
+      "description": "Optional maximum absolute measured gripper error in radians at the final request target; null (default) reports error without requiring gripper arrival. Closing on an object may prevent reaching zero: choose null when contact is intended.",
+      "exclusiveMinimum": 0,
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "ik_iterations": {
+      "default": 60,
+      "description": "Maximum local vendor IK solves per EEF target; default 60, range 1\u20131000. Computation only; unreachable targets move nothing.",
+      "maximum": 1000,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "ik_seed_max_joint_change_rad": {
+      "description": "Optional bound in rad, 0.01\u20136.283, for ik_seeds='multi': an alternate-seed solution that changes any joint by more than this from the chain seed (see ik_seeds) is not used; seeds it excluded are listed under over_max_joint_change on the row's preview.ik_seeding entry (rescued or refused_after_seeds). Default: no bound.",
+      "maximum": 6.283185307179586,
+      "minimum": 0.01,
+      "type": "number"
+     },
+     "ik_seeds": {
+      "default": "multi",
+      "description": "EEF IK seeding. The chain seed is the measured joints for the first row, then the previous row's solution. 'multi' (default): a row whose chain-seed solution is refused is solved again from the measured, episode-start and joint-limit-centre joints; rows the chain seed admits never change. The chosen solution is, in order: admissible; inside joint limits; inside [-pi, pi]; smallest residual relative to the tolerances; smallest max joint change from the chain seed; earlier seed. Rescued rows are listed in preview.ik_seeding with max_joint_change_rad (IK checks no collisions). 'single' disables this.",
+      "enum": [
+       "single",
+       "multi"
+      ],
+      "type": "string"
+     },
+     "joint_tolerance_rad": {
+      "default": 0.02,
+      "description": "Maximum per-joint measured arrival error in radians; default 0.02. A missed target stops later command rows.",
+      "exclusiveMinimum": 0,
+      "type": "number"
+     },
+     "max_alternatives": {
+      "default": 4,
+      "description": "When IK refuses an EEF target, search nearby poses for the first refused row and report up to this many reachable ones in preview.alternatives; default 4, 0 disables the search. Nothing moves: preview the one you choose. Families, in order, each reporting its first reachable value: base_z_offset_m (target point moved along the command frame z axis by [0.03, 0.06, -0.03] m); tilt_about_flange_x_deg and tilt_about_flange_y_deg (orientation rotated about the target's own flange x or y axis through the target point by [15, -15, 30, -30] deg); yaw_about_frame_z_deg (rotated about the command frame z axis through the target point by [20, -20, 40, -40] deg). The target point is the eef_reference point when that option exists, else the flange. Reachable means the request's own tolerances and native joint limits. Alternatives use the same command frame and reference as the request. Waist changes are not searched. Costs IK computation only.",
+      "maximum": 4,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "max_joint_step_rad": {
+      "default": 0.15,
+      "description": "Maximum joint-target increment per native action in radians; default 0.15. Targets are linearly interpolated in joint space, not Cartesian space.",
+      "exclusiveMinimum": 0,
+      "type": "number"
+     },
+     "max_settle_rows": {
+      "default": 0,
+      "description": "Maximum additional confirmed native rows holding the final request targets until joint_tolerance_rad and, when set, gripper_tolerance_rad are met; default 0 (no added rows), range 0\u2013255. Applies only after the complete requested route, not between stages. Earlier row errors still stop execution. Planned rows plus this allowance must not exceed 256. Every added row consumes the native task budget and the same action timeout; terminal/unknown/stop ends the action immediately. Relative wheels deltas are never replayed; settling is unavailable with wheels commands.",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "mode": {
+      "default": "preview",
+      "description": "preview plans without movement; direct previews then executes; execute consumes a cached plan; inspect reads a plan or action.",
+      "enum": [
+       "preview",
+       "direct",
+       "execute",
+       "inspect"
+      ],
+      "type": "string"
+     },
+     "observation_id": {
+      "description": "Current formal observation reference. Required when creating a plan.",
+      "type": "string"
+     },
+     "orientation_tolerance_rad": {
+      "default": 0.08726646259971647,
+      "description": "Maximum measured flange orientation error in radians; default 0.0872665 (5 degrees). Also bounds IK admission.",
+      "exclusiveMinimum": 0,
+      "type": "number"
+     },
+     "plan_id": {
+      "description": "Cached preview reference for execute/inspect. The original observation and exact planned command remain bound.",
+      "type": "string"
+     },
+     "position_tolerance_m": {
+      "default": 0.01,
+      "description": "Maximum measured flange position error in metres; default 0.01. Also bounds IK admission. No collision guarantee.",
+      "exclusiveMinimum": 0,
+      "type": "number"
+     },
+     "stages": {
+      "description": "Sequential G2 moves/jaw operations. Use command instead for explicitly synchronized dual-arm/body rows; do not provide both.",
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "arm": {
+         "description": "Arm to change; the other arm retains its measured joints and last commanded gripper.",
+         "enum": [
+          "left",
+          "right"
+         ],
+         "type": "string"
+        },
+        "grasp_position_m": {
+         "description": "Absolute selected contact/grasp point in base_link metres. Requires your explicit calibrated tool_offset_local_m; no ARX or generic G2 offset is assumed.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 3,
+         "minItems": 3,
+         "type": "array"
+        },
+        "gripper_rad": {
+         "description": "Signed native jaw target in radians: -0.785 open, 0 closed. Required for gripper, optional otherwise. On a move this command applies throughout the interpolated movement; use a separate gripper stage for after-arrival closure. Omission retains the previous command.",
+         "maximum": 0,
+         "minimum": -0.785,
+         "type": "number"
+        },
+        "hold_steps": {
+         "default": 1,
+         "description": "Repeat this target for this many native control rows, including the first. Default 1; additional rows spend official task budget. Use measured jaw feedback to decide whether more holding is needed.",
+         "maximum": 256,
+         "minimum": 1,
+         "type": "integer"
+        },
+        "kind": {
+         "description": "move sets a native flange pose, joint sets seven joint angles, gripper changes only the jaw.",
+         "enum": [
+          "move",
+          "joint",
+          "gripper"
+         ],
+         "type": "string"
+        },
+        "position_m": {
+         "description": "Absolute native flange position in base_link metres. For move, provide this or grasp_position_m, never both.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 3,
+         "minItems": 3,
+         "type": "array"
+        },
+        "q_rad": {
+         "description": "Absolute seven arm joints in radians, in observed joint order. Required for joint.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 7,
+         "minItems": 7,
+         "type": "array"
+        },
+        "quaternion_xyzw": {
+         "description": "Unit xyzw flange orientation in base_link. Required for move; angles are not ARX grasp angles.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 4,
+         "minItems": 4,
+         "type": "array"
+        },
+        "tool_offset_local_m": {
+         "description": "Flange-to-selected-contact vector expressed in the native flange frame, metres. Required only with grasp_position_m; obtain it from verified robot/tool geometry. The quaternion rotates this vector exactly once.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 3,
+         "minItems": 3,
+         "type": "array"
+        }
+       },
+       "required": [
+        "arm",
+        "kind"
+       ],
+       "type": "object"
+      },
+      "maxItems": 32,
+      "minItems": 1,
+      "type": "array"
+     },
+     "timeout_s": {
+      "default": 60,
+      "description": "Maximum execution wait in seconds for this action, including all rows; default 60. A timed-out dispatch is not automatically retried.",
+      "exclusiveMinimum": 0,
+      "maximum": 300,
+      "type": "number"
+     }
+    },
+    "type": "object"
+   },
+   "name": "robot_action",
+   "type": "function"
+  }
+ },
+ "payload": {
+  "crsb90d": {
+   "capture_id": "capture-1",
+   "episode_done": false,
+   "episode_idx": 0,
+   "images": {
+    "hand_left": {
+     "calibration": {
+      "available": true,
+      "cx": 2.0,
+      "cy": 1.5,
+      "depth_scale_m": 0.001,
+      "distortion": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "frame": "base_link",
+      "fx": 4.0,
+      "fy": 4.0,
+      "model": "pinhole",
+      "optical_to_frame": [
+       [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "rgb_depth_aligned": true,
+      "snapshot_id": "native-snapshot-4",
+      "units": "m"
+     },
+     "encoding": "JPEG",
+     "height": 3,
+     "image_data": {
+      "sha256": "e5f4b0ebc122d41f0a65ef902855ac604068c5ad83aed98fe00b736d9e71d643"
+     },
+     "snapshot_id": "native-snapshot-4",
+     "width": 4
+    },
+    "hand_left_depth": {
+     "encoding": "RAW_UINT16",
+     "height": 3,
+     "image_data": {
+      "sha256": "fd4f49a6891d22cf67b951abc104ac3e321efe55a122c7ca6e62bc4589790fb3"
+     },
+     "snapshot_id": "native-snapshot-4",
+     "width": 4
+    },
+    "hand_right": {
+     "calibration": {
+      "available": true,
+      "cx": 2.0,
+      "cy": 1.5,
+      "depth_scale_m": 0.001,
+      "distortion": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "frame": "base_link",
+      "fx": 4.0,
+      "fy": 4.0,
+      "model": "pinhole",
+      "optical_to_frame": [
+       [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "rgb_depth_aligned": true,
+      "snapshot_id": "native-snapshot-4",
+      "units": "m"
+     },
+     "encoding": "JPEG",
+     "height": 3,
+     "image_data": {
+      "sha256": "e5f4b0ebc122d41f0a65ef902855ac604068c5ad83aed98fe00b736d9e71d643"
+     },
+     "snapshot_id": "native-snapshot-4",
+     "width": 4
+    },
+    "hand_right_depth": {
+     "encoding": "RAW_UINT16",
+     "height": 3,
+     "image_data": {
+      "sha256": "fd4f49a6891d22cf67b951abc104ac3e321efe55a122c7ca6e62bc4589790fb3"
+     },
+     "snapshot_id": "native-snapshot-4",
+     "width": 4
+    },
+    "head": {
+     "calibration": {
+      "available": true,
+      "cx": 2.0,
+      "cy": 1.5,
+      "depth_scale_m": 0.001,
+      "distortion": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "frame": "base_link",
+      "fx": 4.0,
+      "fy": 4.0,
+      "model": "pinhole",
+      "optical_to_frame": [
+       [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "rgb_depth_aligned": true,
+      "snapshot_id": "native-snapshot-4",
+      "units": "m"
+     },
+     "encoding": "JPEG",
+     "height": 3,
+     "image_data": {
+      "sha256": "e5f4b0ebc122d41f0a65ef902855ac604068c5ad83aed98fe00b736d9e71d643"
+     },
+     "snapshot_id": "native-snapshot-4",
+     "width": 4
+    },
+    "head_depth": {
+     "encoding": "RAW_UINT16",
+     "height": 3,
+     "image_data": {
+      "sha256": "fd4f49a6891d22cf67b951abc104ac3e321efe55a122c7ca6e62bc4589790fb3"
+     },
+     "snapshot_id": "native-snapshot-4",
+     "width": 4
+    }
+   },
+   "prompt": "Pick the red block.",
+   "robot_type": "g2a_sim",
+   "states": {
+    "arm_joint_states": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "chassis_states": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "end_pose": {
+     "arm_base_link": {
+      "left_arm": {
+       "orientation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ],
+       "position": [
+        0.4,
+        0.2,
+        0.8
+       ]
+      },
+      "right_arm": {
+       "orientation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ],
+       "position": [
+        0.4,
+        -0.2,
+        0.8
+       ]
+      }
+     },
+     "base_link": {
+      "left_arm": {
+       "orientation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ],
+       "position": [
+        0.4,
+        0.2,
+        0.8
+       ]
+      },
+      "right_arm": {
+       "orientation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ],
+       "position": [
+        0.4,
+        -0.2,
+        0.8
+       ]
+      }
+     }
+    },
+    "gripper_states": [
+     -0.785,
+     0.0
+    ],
+    "head_joint_states": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "waist_joint_states": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "task_name": "pick_block_color"
+  },
+  "omnipicker": {
+   "capture_id": "capture-1",
+   "episode_done": false,
+   "episode_idx": 0,
+   "images": {
+    "hand_left": {
+     "calibration": {
+      "available": true,
+      "cx": 2.0,
+      "cy": 1.5,
+      "depth_scale_m": 0.001,
+      "distortion": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "frame": "base_link",
+      "fx": 4.0,
+      "fy": 4.0,
+      "model": "pinhole",
+      "optical_to_frame": [
+       [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "rgb_depth_aligned": true,
+      "snapshot_id": "native-snapshot-4",
+      "units": "m"
+     },
+     "encoding": "JPEG",
+     "height": 3,
+     "image_data": {
+      "sha256": "e5f4b0ebc122d41f0a65ef902855ac604068c5ad83aed98fe00b736d9e71d643"
+     },
+     "snapshot_id": "native-snapshot-4",
+     "width": 4
+    },
+    "hand_left_depth": {
+     "encoding": "RAW_UINT16",
+     "height": 3,
+     "image_data": {
+      "sha256": "fd4f49a6891d22cf67b951abc104ac3e321efe55a122c7ca6e62bc4589790fb3"
+     },
+     "snapshot_id": "native-snapshot-4",
+     "width": 4
+    },
+    "hand_right": {
+     "calibration": {
+      "available": true,
+      "cx": 2.0,
+      "cy": 1.5,
+      "depth_scale_m": 0.001,
+      "distortion": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "frame": "base_link",
+      "fx": 4.0,
+      "fy": 4.0,
+      "model": "pinhole",
+      "optical_to_frame": [
+       [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "rgb_depth_aligned": true,
+      "snapshot_id": "native-snapshot-4",
+      "units": "m"
+     },
+     "encoding": "JPEG",
+     "height": 3,
+     "image_data": {
+      "sha256": "e5f4b0ebc122d41f0a65ef902855ac604068c5ad83aed98fe00b736d9e71d643"
+     },
+     "snapshot_id": "native-snapshot-4",
+     "width": 4
+    },
+    "hand_right_depth": {
+     "encoding": "RAW_UINT16",
+     "height": 3,
+     "image_data": {
+      "sha256": "fd4f49a6891d22cf67b951abc104ac3e321efe55a122c7ca6e62bc4589790fb3"
+     },
+     "snapshot_id": "native-snapshot-4",
+     "width": 4
+    },
+    "head": {
+     "calibration": {
+      "available": true,
+      "cx": 2.0,
+      "cy": 1.5,
+      "depth_scale_m": 0.001,
+      "distortion": [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "frame": "base_link",
+      "fx": 4.0,
+      "fy": 4.0,
+      "model": "pinhole",
+      "optical_to_frame": [
+       [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "rgb_depth_aligned": true,
+      "snapshot_id": "native-snapshot-4",
+      "units": "m"
+     },
+     "encoding": "JPEG",
+     "height": 3,
+     "image_data": {
+      "sha256": "e5f4b0ebc122d41f0a65ef902855ac604068c5ad83aed98fe00b736d9e71d643"
+     },
+     "snapshot_id": "native-snapshot-4",
+     "width": 4
+    },
+    "head_depth": {
+     "encoding": "RAW_UINT16",
+     "height": 3,
+     "image_data": {
+      "sha256": "fd4f49a6891d22cf67b951abc104ac3e321efe55a122c7ca6e62bc4589790fb3"
+     },
+     "snapshot_id": "native-snapshot-4",
+     "width": 4
+    }
+   },
+   "prompt": "Pick the red block.",
+   "robot_type": "G2_omnipicker",
+   "states": {
+    "arm_joint_states": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "end_pose": {
+     "arm_base_link": {
+      "left_arm": {
+       "orientation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ],
+       "position": [
+        0.4,
+        0.2,
+        0.8
+       ]
+      },
+      "right_arm": {
+       "orientation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ],
+       "position": [
+        0.4,
+        -0.2,
+        0.8
+       ]
+      }
+     },
+     "base_link": {
+      "left_arm": {
+       "orientation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ],
+       "position": [
+        0.4,
+        0.2,
+        0.8
+       ]
+      },
+      "right_arm": {
+       "orientation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+       ],
+       "position": [
+        0.4,
+        -0.2,
+        0.8
+       ]
+      }
+     }
+    },
+    "gripper_states": [
+     -0.5,
+     -0.5
+    ],
+    "head_joint_states": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "waist_joint_states": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "task_name": "pick_block_color"
+  }
+ },
+ "preview": {
+  "eef": {
+   "collision_check": "not_available",
+   "command": {
+    "left_arm": {
+     "base_link": "base_link",
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    "left_effector": [
+     [
+      -0.785
+     ]
+    ],
+    "right_arm": {
+     "base_link": "base_link",
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    "right_effector": [
+     [
+      0.0
+     ]
+    ]
+   },
+   "effective_tolerances": {
+    "gripper_tolerance_rad": null,
+    "ik_iterations": 60,
+    "joint_tolerance_rad": 0.02,
+    "max_joint_step_rad": 0.15,
+    "max_settle_rows": 2,
+    "orientation_tolerance_rad": 0.08726646259971647,
+    "position_tolerance_m": 0.01
+   },
+   "ik_objective": "injected_kinematic_model",
+   "joint_targets": [
+    [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   ],
+   "max_native_rows": 3,
+   "native_rows": 1,
+   "physical_steps_executed": 0,
+   "rejection_reason": null,
+   "rows": [
+    {
+     "admissible": true,
+     "index": 0,
+     "joint_limits_satisfied": true,
+     "native_rows": 1,
+     "residuals": {
+      "left": {
+       "orientation_error_rad": 0.0,
+       "position_error_m": 0.0
+      },
+      "right": {
+       "orientation_error_rad": 0.0,
+       "position_error_m": 0.0
+      }
+     }
+    }
+   ],
+   "settling": {
+    "allowed_native_rows": 2,
+    "gripper_tolerance_rad": null,
+    "scope": "final_request_target_only"
+   },
+   "status": "admissible"
+  },
+  "joint": {
+   "collision_check": "not_available",
+   "command": {
+    "head": {
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       0.0,
+       0.0,
+       0.0
+      ],
+      [
+       0.1,
+       0.1,
+       0.1
+      ],
+      [
+       0.2,
+       0.2,
+       0.2
+      ]
+     ]
+    },
+    "left_arm": {
+     "base_link": "base_link",
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       0.1,
+       0.1,
+       0.1,
+       0.1,
+       0.1,
+       0.1,
+       0.1
+      ],
+      [
+       0.2,
+       0.2,
+       0.2,
+       0.2,
+       0.2,
+       0.2,
+       0.2
+      ],
+      [
+       0.3,
+       0.3,
+       0.3,
+       0.3,
+       0.3,
+       0.3,
+       0.3
+      ]
+     ]
+    },
+    "left_effector": [
+     [
+      -0.5
+     ],
+     [
+      -0.2
+     ],
+     [
+      -0.2
+     ]
+    ],
+    "right_arm": {
+     "base_link": "base_link",
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       -0.1,
+       -0.1,
+       -0.1,
+       -0.1,
+       -0.1,
+       -0.1,
+       -0.1
+      ],
+      [
+       -0.15000000000000002,
+       -0.15000000000000002,
+       -0.15000000000000002,
+       -0.15000000000000002,
+       -0.15000000000000002,
+       -0.15000000000000002,
+       -0.15000000000000002
+      ],
+      [
+       -0.2,
+       -0.2,
+       -0.2,
+       -0.2,
+       -0.2,
+       -0.2,
+       -0.2
+      ]
+     ]
+    },
+    "right_effector": [
+     [
+      -0.7
+     ],
+     [
+      0.0
+     ],
+     [
+      0.0
+     ]
+    ],
+    "waist": {
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      [
+       0.05,
+       0.05,
+       0.05,
+       0.05,
+       0.05
+      ],
+      [
+       0.1,
+       0.1,
+       0.1,
+       0.1,
+       0.1
+      ]
+     ]
+    }
+   },
+   "effective_tolerances": {
+    "gripper_tolerance_rad": null,
+    "ik_iterations": 60,
+    "joint_tolerance_rad": 0.02,
+    "max_joint_step_rad": 0.15,
+    "max_settle_rows": 2,
+    "orientation_tolerance_rad": 0.08726646259971647,
+    "position_tolerance_m": 0.01
+   },
+   "ik_objective": "injected_kinematic_model",
+   "joint_targets": [
+    [
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     -0.1,
+     -0.1,
+     -0.1,
+     -0.1,
+     -0.1,
+     -0.1,
+     -0.1
+    ],
+    [
+     0.3,
+     0.3,
+     0.3,
+     0.3,
+     0.3,
+     0.3,
+     0.3,
+     -0.2,
+     -0.2,
+     -0.2,
+     -0.2,
+     -0.2,
+     -0.2,
+     -0.2
+    ]
+   ],
+   "max_native_rows": 5,
+   "native_rows": 3,
+   "physical_steps_executed": 0,
+   "rejection_reason": null,
+   "rows": [
+    {
+     "admissible": true,
+     "index": 0,
+     "joint_limits_satisfied": true,
+     "native_rows": 1,
+     "residuals": {}
+    },
+    {
+     "admissible": true,
+     "index": 1,
+     "joint_limits_satisfied": true,
+     "native_rows": 2,
+     "residuals": {}
+    }
+   ],
+   "settling": {
+    "allowed_native_rows": 2,
+    "gripper_tolerance_rad": null,
+    "scope": "final_request_target_only"
+   },
+   "status": "admissible"
+  }
+ },
+ "robot_information": {
+  "crsb90d_defaults": {
+   "available": true,
+   "body_control": {
+    "chassis": false,
+    "chassis_odometry_available": false,
+    "chassis_state_source": "command_reference",
+    "chassis_unavailable_reason": "g2_chassis_control_unverified",
+    "head": true,
+    "waist": true
+   },
+   "collision_check": "not_available",
+   "frame_id": "base_link",
+   "geometry_scope": "Native robot joint reference; physical control limits come from the mounted robot USD. Gripper/scoop contact geometry is not calibrated.",
+   "gripper_closed": 0.0,
+   "gripper_command_unit": "rad",
+   "gripper_note": "This G2 carries the CTEK 90-degree parallel jaw (Genie robot G2_crsB_90d). Gripper commands and measured gripper q stay in the G2 convention used by every tool here (-0.785 open, 0 closed); the adapter maps them linearly to the jaw joint (native 0 open, -0.91 closed). Commanding 0 gives the full grip force; a jaw stopped on an object reads between the two. Gripper centre = flange + [0, 0, 0.14845] m in flange axes. The arm links differ from the OmniPicker G2; IK uses this robot's own URDF.",
+   "gripper_open": -0.785,
+   "ik_objective": "injected_kinematic_model",
+   "robot_id": "G2_omnipicker",
+   "robot_model": {
+    "base_link": "base_link",
+    "frame_id": "base_link",
+    "joints": [],
+    "robot_id": "G2_omnipicker"
+   },
+   "robot_model_id": "G2_omnipicker",
+   "robot_variant": "G2_crsB_90d",
+   "section": "default",
+   "tcp_config_id": "G2_omnipicker/native-eef"
+  },
+  "defaults": {
+   "available": true,
+   "body_control": {
+    "chassis": false,
+    "chassis_odometry_available": false,
+    "chassis_state_source": "command_reference",
+    "chassis_unavailable_reason": "g2_chassis_control_unverified",
+    "head": true,
+    "waist": true
+   },
+   "collision_check": "not_available",
+   "frame_id": "base_link",
+   "geometry_scope": "Native robot joint reference; physical control limits come from the mounted robot USD. Gripper/scoop contact geometry is not calibrated.",
+   "gripper_closed": 0.0,
+   "gripper_command_unit": "rad",
+   "gripper_open": -0.785,
+   "ik_objective": "injected_kinematic_model",
+   "robot_id": "G2_omnipicker",
+   "robot_model": {
+    "base_link": "base_link",
+    "frame_id": "base_link",
+    "joints": [],
+    "robot_id": "G2_omnipicker"
+   },
+   "robot_model_id": "G2_omnipicker",
+   "robot_variant": "G2_omnipicker",
+   "section": "default",
+   "tcp_config_id": "G2_omnipicker/native-eef"
+  },
+  "f_crsemb": {
+   "available": true,
+   "body_control": {
+    "chassis": false,
+    "chassis_odometry_available": false,
+    "chassis_state_source": "command_reference",
+    "chassis_unavailable_reason": "g2_chassis_control_unverified",
+    "head": true,
+    "waist": true
+   },
+   "collision_check": "not_available",
+   "frame_id": "base_link",
+   "geometry_scope": "Native robot joint reference; physical control limits come from the mounted robot USD. Gripper/scoop contact geometry is not calibrated.",
+   "gripper_closed": 0.0,
+   "gripper_command_unit": "rad",
+   "gripper_open": -0.785,
+   "ik_objective": "injected_kinematic_model",
+   "robot_id": "G2_omnipicker",
+   "robot_model": {
+    "base_link": "base_link",
+    "frame_id": "base_link",
+    "joints": [],
+    "robot_id": "G2_omnipicker"
+   },
+   "robot_model_id": "G2_omnipicker",
+   "robot_variant": "G2_omnipicker",
+   "section": "default",
+   "tcp_config_id": "G2_omnipicker/native-eef"
+  },
+  "f_finemanip": {
+   "available": true,
+   "body_control": {
+    "chassis": false,
+    "chassis_odometry_available": false,
+    "chassis_state_source": "command_reference",
+    "chassis_unavailable_reason": "g2_chassis_control_unverified",
+    "head": true,
+    "waist": true
+   },
+   "collision_check": "not_available",
+   "frame_id": "base_link",
+   "geometry_scope": "Native robot joint reference; physical control limits come from the mounted robot USD. Gripper/scoop contact geometry is not calibrated.",
+   "gripper_closed": 0.0,
+   "gripper_command_unit": "rad",
+   "gripper_note": "This G2 carries the CTEK 90-degree parallel jaw (Genie robot G2_crsB_90d). Gripper commands and measured gripper q stay in the G2 convention used by every tool here (-0.785 open, 0 closed); the adapter maps them linearly to the jaw joint (native 0 open, -0.91 closed). Commanding 0 gives the full grip force; a jaw stopped on an object reads between the two. Gripper centre = flange + [0, 0, 0.185] m in flange axes. The arm links differ from the OmniPicker G2; IK uses this robot's own URDF.",
+   "gripper_open": -0.785,
+   "ik_objective": "injected_kinematic_model",
+   "jaw_axes": {
+    "approach_axis_flange": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "closing_axis_flange": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "note": "The fingers close along closing_axis_flange; previews and receipts give it in base_link (jaw_axes)."
+   },
+   "pinch_point": {
+    "note": "Jaw pinch point = flange + [0, 0, 0.2095] m in flange axes: the midpoint of the closed finger pads (0.190-0.229 m); the pads slide about 1.8 cm toward the tips while closing. Thin objects are pinched here. robot_action eef_reference='pinch_point' targets it.",
+    "offset_local_m": [
+     0.0,
+     0.0,
+     0.2095
+    ]
+   },
+   "robot_id": "G2_omnipicker",
+   "robot_model": {
+    "base_link": "base_link",
+    "frame_id": "base_link",
+    "joints": [],
+    "robot_id": "G2_omnipicker"
+   },
+   "robot_model_id": "G2_omnipicker",
+   "robot_variant": "G2_crsB_90d",
+   "section": "default",
+   "tcp_config_id": "G2_omnipicker/native-eef"
+  }
+ },
+ "robot_state": {
+  "crsb90d": {
+   "arms": {
+    "left": {
+     "ee_pose": {
+      "frame_id": "base_link",
+      "position_m": [
+       0.4,
+       0.2,
+       0.8
+      ],
+      "quaternion_xyzw": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "source_kind": "forward_kinematics",
+      "tcp_config_id": "G2_omnipicker/native-eef"
+     },
+     "gripper": {
+      "position_source_kind": "measurement",
+      "q_rad": [
+       -0.785
+      ]
+     },
+     "joint_names": [
+      "idx21_arm_l_joint1",
+      "idx22_arm_l_joint2",
+      "idx23_arm_l_joint3",
+      "idx24_arm_l_joint4",
+      "idx25_arm_l_joint5",
+      "idx26_arm_l_joint6",
+      "idx27_arm_l_joint7"
+     ],
+     "q_rad": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source_kind": "measurement"
+    },
+    "right": {
+     "ee_pose": {
+      "frame_id": "base_link",
+      "position_m": [
+       0.4,
+       -0.2,
+       0.8
+      ],
+      "quaternion_xyzw": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "source_kind": "forward_kinematics",
+      "tcp_config_id": "G2_omnipicker/native-eef"
+     },
+     "gripper": {
+      "position_source_kind": "measurement",
+      "q_rad": [
+       0.0
+      ]
+     },
+     "joint_names": [
+      "idx61_arm_r_joint1",
+      "idx62_arm_r_joint2",
+      "idx63_arm_r_joint3",
+      "idx64_arm_r_joint4",
+      "idx65_arm_r_joint5",
+      "idx66_arm_r_joint6",
+      "idx67_arm_r_joint7"
+     ],
+     "q_rad": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source_kind": "measurement"
+    }
+   },
+   "capture_id": "capture-1",
+   "chassis": {
+    "measured_odometry_available": false,
+    "pose_xyyaw": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "reference_frame": "native_chunk_start",
+    "source_kind": "command_reference"
+   },
+   "data_origin": "geniesim_corobot",
+   "frame_id": "base_link",
+   "head": {
+    "joint_names": [
+     "idx11_head_joint1",
+     "idx12_head_joint2",
+     "idx13_head_joint3"
+    ],
+    "q_rad": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "source_kind": "measurement"
+   },
+   "sim_step": null,
+   "source_kind": "measurement",
+   "step_domain": null,
+   "tcp_config_id": "G2_omnipicker/native-eef",
+   "waist": {
+    "joint_names": [
+     "idx01_body_joint1",
+     "idx02_body_joint2",
+     "idx03_body_joint3",
+     "idx04_body_joint4",
+     "idx05_body_joint5"
+    ],
+    "q_rad": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "source_kind": "measurement"
+   }
+  },
+  "omnipicker": {
+   "arms": {
+    "left": {
+     "ee_pose": {
+      "frame_id": "base_link",
+      "position_m": [
+       0.4,
+       0.2,
+       0.8
+      ],
+      "quaternion_xyzw": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "source_kind": "forward_kinematics",
+      "tcp_config_id": "G2_omnipicker/native-eef"
+     },
+     "gripper": {
+      "command_normalized": 0.6369426751592356,
+      "command_source_kind": "last_command",
+      "position_source_kind": "measurement",
+      "q_rad": [
+       -0.5
+      ]
+     },
+     "joint_names": [
+      "idx21_arm_l_joint1",
+      "idx22_arm_l_joint2",
+      "idx23_arm_l_joint3",
+      "idx24_arm_l_joint4",
+      "idx25_arm_l_joint5",
+      "idx26_arm_l_joint6",
+      "idx27_arm_l_joint7"
+     ],
+     "q_rad": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source_kind": "measurement"
+    },
+    "right": {
+     "ee_pose": {
+      "frame_id": "base_link",
+      "position_m": [
+       0.4,
+       -0.2,
+       0.8
+      ],
+      "quaternion_xyzw": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "source_kind": "forward_kinematics",
+      "tcp_config_id": "G2_omnipicker/native-eef"
+     },
+     "gripper": {
+      "command_normalized": 0.25477707006369427,
+      "command_source_kind": "last_command",
+      "position_source_kind": "measurement",
+      "q_rad": [
+       -0.5
+      ]
+     },
+     "joint_names": [
+      "idx61_arm_r_joint1",
+      "idx62_arm_r_joint2",
+      "idx63_arm_r_joint3",
+      "idx64_arm_r_joint4",
+      "idx65_arm_r_joint5",
+      "idx66_arm_r_joint6",
+      "idx67_arm_r_joint7"
+     ],
+     "q_rad": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "source_kind": "measurement"
+    }
+   },
+   "capture_id": "capture-1",
+   "data_origin": "geniesim_corobot",
+   "frame_id": "base_link",
+   "head": {
+    "joint_names": [
+     "idx11_head_joint1",
+     "idx12_head_joint2",
+     "idx13_head_joint3"
+    ],
+    "q_rad": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "source_kind": "measurement"
+   },
+   "sim_step": null,
+   "source_kind": "measurement",
+   "step_domain": null,
+   "tcp_config_id": "G2_omnipicker/native-eef",
+   "waist": {
+    "joint_names": [
+     "idx01_body_joint1",
+     "idx02_body_joint2",
+     "idx03_body_joint3",
+     "idx04_body_joint4",
+     "idx05_body_joint5"
+    ],
+    "q_rad": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "source_kind": "measurement"
+   }
+  }
+ },
+ "rows": {
+  "crsb90d_defaults": {
+   "hold": {
+    "left_arm": {
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    "left_effector": [
+     [
+      -0.785
+     ]
+    ],
+    "right_arm": {
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    "right_effector": [
+     [
+      0.0
+     ]
+    ]
+   },
+   "keepalive": {
+    "left_arm": {
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    "left_effector": [
+     [
+      -0.785
+     ]
+    ],
+    "right_arm": {
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    "right_effector": [
+     [
+      0.0
+     ]
+    ]
+   },
+   "terminal": {
+    "result": {
+     "left_arm": {
+      "kind": "JOINT_ABS",
+      "values": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ]
+     },
+     "left_effector": [
+      [
+       0.0
+      ]
+     ],
+     "need_depth": true,
+     "right_arm": {
+      "kind": "JOINT_ABS",
+      "values": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ]
+     },
+     "right_effector": [
+      [
+       -0.91
+      ]
+     ]
+    }
+   }
+  },
+  "defaults": {
+   "hold": {
+    "left_arm": {
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    "left_effector": [
+     [
+      -0.5
+     ]
+    ],
+    "right_arm": {
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    "right_effector": [
+     [
+      -0.5
+     ]
+    ]
+   },
+   "keepalive": {
+    "left_arm": {
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    "left_effector": [
+     [
+      -0.5
+     ]
+    ],
+    "right_arm": {
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    "right_effector": [
+     [
+      -0.5
+     ]
+    ]
+   },
+   "terminal": {
+    "result": {
+     "left_arm": {
+      "kind": "JOINT_ABS",
+      "values": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ]
+     },
+     "left_effector": [
+      [
+       -0.5
+      ]
+     ],
+     "need_depth": true,
+     "right_arm": {
+      "kind": "JOINT_ABS",
+      "values": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ]
+     },
+     "right_effector": [
+      [
+       -0.5
+      ]
+     ]
+    }
+   }
+  },
+  "f_crsemb": {
+   "hold": {
+    "left_arm": {
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    "left_effector": [
+     [
+      -0.5
+     ]
+    ],
+    "right_arm": {
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    "right_effector": [
+     [
+      -0.5
+     ]
+    ]
+   },
+   "keepalive": {
+    "left_arm": {
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    "left_effector": [
+     [
+      -0.5
+     ]
+    ],
+    "right_arm": {
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    "right_effector": [
+     [
+      -0.5
+     ]
+    ]
+   },
+   "terminal": {
+    "result": {
+     "left_arm": {
+      "kind": "JOINT_ABS",
+      "values": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ]
+     },
+     "left_effector": [
+      [
+       -0.5
+      ]
+     ],
+     "need_depth": true,
+     "right_arm": {
+      "kind": "JOINT_ABS",
+      "values": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ]
+     },
+     "right_effector": [
+      [
+       -0.5
+      ]
+     ]
+    }
+   }
+  },
+  "f_finemanip": {
+   "hold": {
+    "left_arm": {
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    "left_effector": [
+     [
+      -0.785
+     ]
+    ],
+    "right_arm": {
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    "right_effector": [
+     [
+      0.0
+     ]
+    ]
+   },
+   "keepalive": {
+    "left_arm": {
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    "left_effector": [
+     [
+      -0.785
+     ]
+    ],
+    "right_arm": {
+     "kind": "JOINT_ABS",
+     "values": [
+      [
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0,
+       0.0
+      ]
+     ]
+    },
+    "right_effector": [
+     [
+      0.0
+     ]
+    ]
+   },
+   "terminal": {
+    "result": {
+     "left_arm": {
+      "kind": "JOINT_ABS",
+      "values": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ]
+     },
+     "left_effector": [
+      [
+       0.0
+      ]
+     ],
+     "need_depth": true,
+     "right_arm": {
+      "kind": "JOINT_ABS",
+      "values": [
+       [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+       ]
+      ]
+     },
+     "right_effector": [
+      [
+       -0.91
+      ]
+     ]
+    }
+   }
+  }
+ },
+ "validate": {
+  "eef": {
+   "left_arm": {
+    "base_link": "base_link",
+    "kind": "EEF_ABS",
+    "values": [
+     [
+      0.4,
+      0.2,
+      0.9,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "left_effector": [
+    [
+     -0.785
+    ]
+   ],
+   "right_arm": {
+    "base_link": "base_link",
+    "kind": "EEF_ABS",
+    "values": [
+     [
+      0.4,
+      -0.2,
+      0.9,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ]
+    ]
+   },
+   "right_effector": [
+    [
+     0.0
+    ]
+   ]
+  },
+  "joint": {
+   "head": {
+    "kind": "JOINT_ABS",
+    "values": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.2,
+      0.2,
+      0.2
+     ]
+    ]
+   },
+   "left_arm": {
+    "base_link": "base_link",
+    "kind": "JOINT_ABS",
+    "values": [
+     [
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.1
+     ],
+     [
+      0.3,
+      0.3,
+      0.3,
+      0.3,
+      0.3,
+      0.3,
+      0.3
+     ]
+    ]
+   },
+   "left_effector": [
+    [
+     -0.5
+    ],
+    [
+     -0.2
+    ]
+   ],
+   "right_arm": {
+    "base_link": "base_link",
+    "kind": "JOINT_ABS",
+    "values": [
+     [
+      -0.1,
+      -0.1,
+      -0.1,
+      -0.1,
+      -0.1,
+      -0.1,
+      -0.1
+     ],
+     [
+      -0.2,
+      -0.2,
+      -0.2,
+      -0.2,
+      -0.2,
+      -0.2,
+      -0.2
+     ]
+    ]
+   },
+   "right_effector": [
+    [
+     -0.7
+    ],
+    [
+     0.0
+    ]
+   ],
+   "waist": {
+    "kind": "JOINT_ABS",
+    "values": [
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.1,
+      0.1,
+      0.1,
+      0.1,
+      0.1
+     ]
+    ]
+   }
+  }
+ },
+ "wait": {
+  "crsb90d_defaults": {
+   "left_arm": {
+    "kind": "JOINT_ABS",
+    "values": [
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   "left_effector": [
+    [
+     -0.785
+    ],
+    [
+     -0.785
+    ]
+   ],
+   "right_arm": {
+    "kind": "JOINT_ABS",
+    "values": [
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   "right_effector": [
+    [
+     0.0
+    ],
+    [
+     0.0
+    ]
+   ]
+  },
+  "defaults": {
+   "left_arm": {
+    "kind": "JOINT_ABS",
+    "values": [
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   "left_effector": [
+    [
+     -0.5
+    ],
+    [
+     -0.5
+    ]
+   ],
+   "right_arm": {
+    "kind": "JOINT_ABS",
+    "values": [
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   "right_effector": [
+    [
+     -0.5
+    ],
+    [
+     -0.5
+    ]
+   ]
+  },
+  "f_crsemb": {
+   "left_arm": {
+    "kind": "JOINT_ABS",
+    "values": [
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   "left_effector": [
+    [
+     -0.5
+    ],
+    [
+     -0.5
+    ]
+   ],
+   "right_arm": {
+    "kind": "JOINT_ABS",
+    "values": [
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   "right_effector": [
+    [
+     -0.5
+    ],
+    [
+     -0.5
+    ]
+   ]
+  },
+  "f_finemanip": {
+   "left_arm": {
+    "kind": "JOINT_ABS",
+    "values": [
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   "left_effector": [
+    [
+     -0.785
+    ],
+    [
+     -0.785
+    ]
+   ],
+   "right_arm": {
+    "kind": "JOINT_ABS",
+    "values": [
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ]
+    ]
+   },
+   "right_effector": [
+    [
+     0.0
+    ],
+    [
+     0.0
+    ]
+   ]
+  }
+ }
+}

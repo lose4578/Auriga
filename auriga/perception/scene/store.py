@@ -85,9 +85,12 @@ def _geometry(value):
 class SceneStore:
     """JSON manifests are immutable; a mutable head references one exact version."""
 
-    def __init__(self, root, artifact_resolver=None, artifact_writer=None):
+    def __init__(self, root, artifact_resolver=None, artifact_writer=None, artifact_file=None):
         self.artifact_resolver = artifact_resolver
         self.artifact_writer = artifact_writer
+        # storage.scene_blob_links (W2): reference -> (metadata, verified source
+        # path); closure then hard-links the source instead of writing a copy.
+        self.artifact_file = artifact_file
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
 
@@ -120,6 +123,11 @@ class SceneStore:
                 for child in item.values(): walk(child)
             elif isinstance(item, (list, tuple)):
                 for child in item: walk(child)
+            elif isinstance(item, str) and item.startswith("artifact:") and item not in resolved and self.artifact_file is not None:
+                metadata, content = self._link_artifact(item)
+                resolved[item] = metadata
+                if metadata.get("mime_type") == "application/json":
+                    walk(json.loads(content))
             elif isinstance(item, str) and item.startswith("artifact:") and item not in resolved:
                 metadata, content = self.resolve_artifact(item)
                 resolved[item] = metadata
@@ -141,6 +149,42 @@ class SceneStore:
                     walk(json.loads(content))
         walk(value)
         return resolved
+
+    def _link_artifact(self, reference):
+        """Hard-link one verified artifact into resolved_blobs; copy when linking is impossible.
+
+        Returns (metadata, content) where content is read only for JSON (the
+        closure walks it); other payloads are never loaded.
+        """
+        metadata, source = self.artifact_file(reference)
+        if metadata.get("access_scope") not in ("actor", "internal"):
+            raise ValueError("artifact_digest_size_or_access_mismatch")
+        target = self.root / "resolved_blobs" / metadata["sha256"]
+        target.parent.mkdir(exist_ok=True)
+        try:
+            os.link(source, target)
+        except FileExistsError:
+            if not os.path.samefile(source, target):
+                data = target.read_bytes()
+                if len(data) != metadata["byte_size"] or hashlib.sha256(data).hexdigest() != metadata["sha256"]:
+                    raise ValueError("immutable_artifact_conflict")
+        except OSError:
+            # Cross-device or link-restricted filesystems keep the copy layout.
+            data = Path(source).read_bytes()
+            if len(data) != metadata["byte_size"] or hashlib.sha256(data).hexdigest() != metadata["sha256"]:
+                raise ValueError("artifact_digest_size_or_access_mismatch")
+            with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as stream:
+                stream.write(data)
+                temporary = stream.name
+            try:
+                os.link(temporary, target)
+            except FileExistsError:
+                if target.read_bytes() != data:
+                    raise ValueError("immutable_artifact_conflict")
+            finally:
+                os.unlink(temporary)
+        content = Path(source).read_bytes() if metadata.get("mime_type") == "application/json" else None
+        return metadata, content
 
     @contextmanager
     def _writer(self):

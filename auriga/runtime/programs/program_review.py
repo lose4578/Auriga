@@ -94,7 +94,10 @@ def live_observation_id(tool, response):
     return None
 
 
-def trusted_summary(store, evidence):
+def trusted_summary(store, evidence, *, task_success_note=True):
+    """The program's action summary from its broker action replies (never task success). ``task_success_note``:
+    the constant ``task_success: "not_assessed"`` marker; a run whose actor-readable data carries no evaluator-named
+    field (``robocasa.compliance``) leaves it out, and ``semantics`` says the same in prose."""
     statuses = {}
     for item in evidence:
         status = item.get("status", "unknown")
@@ -109,7 +112,7 @@ def trusted_summary(store, evidence):
                   action_native_steps_known=sum(known_steps), settling_native_steps_known=sum(settling_steps),
                   actions_without_step_count=len(evidence)-len(known_steps),
                   settling_actions_without_step_count=len(settling)-len(settling_steps),
-                  recent_actions=deepcopy(evidence), task_success="not_assessed",
+                  recent_actions=deepcopy(evidence), **({"task_success": "not_assessed"} if task_success_note else {}),
                   semantics="Recorded action replies only. Process exit and stdout do not establish motion, contact, retention or task success.")
     if len(evidence) > 8:
         result["all_actions_ref"] = store.put_artifact(canonical(evidence).encode(), "program_action_evidence", "application/json")

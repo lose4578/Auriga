@@ -19,6 +19,7 @@ from auriga.runtime.harness import Harness
 from auriga.runtime.programs.runner import ProgramRunner, model_wait, program_remaining
 from auriga.core.storage.store import Store
 from test_harness import FixtureRobot
+from auriga.robot.backends.robodojo.robodojo import FRAME_ID, TCP_CONFIG_ID
 
 
 IDENTITY = dict(run_id="native-gate-fixture", episode_id="ep", env_instance_id="env", env_generation=1)
@@ -247,6 +248,253 @@ class NativeTerminalGateCheck(unittest.TestCase):
             self.assertTrue((Path(directory) / "manifest.json").is_file())
             self.assertFalse(workbench.starting)
             self.assertTrue(harness.episode_terminal["success"])
+
+
+
+class CompliantTerminalRelayCheck(unittest.IsolatedAsyncioTestCase):
+    """End to end on CPU: under the compliant condition a native success latched in the middle of a stage program,
+    with another model call in flight and a compaction and a subagent request still to come, admits no model
+    request after the latch, and the episode finishes as a scored success with no infrastructure error, also when
+    the native evaluation is missing afterwards. Real Harness, Store, ModelRequestProxy and gateway finalization; a
+    loopback fake upstream; a fake RoboCasa-shaped robot; no model, simulator or GPU."""
+
+    PROFILE = "policy_observations_v2"
+    ENDED = dict(ended=True, success=True, reason="native_success", native_action_count=7, native_step_limit=None,
+                 first_success_step=7)
+
+    def setUp(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.upstream_requests, self.entered, self.release = [], threading.Event(), threading.Event()
+        owner = self
+
+        class Upstream(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *_):
+                pass
+
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                owner.upstream_requests.append((self.path, json.loads(body)))
+                owner.entered.set()
+                owner.release.wait(5)                   # the in-flight call: still open when the episode ends
+                payload = ("data: " + json.dumps(dict(type="response.completed", response=dict(
+                    id="resp", model="fixture", status="completed", output=[],
+                    usage=dict(input_tokens=1, output_tokens=1)))) + "\n\n").encode()
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    self.wfile.write(payload)
+                except OSError:
+                    pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": .02}, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.addCleanup(self.release.set)
+
+    def post(self, proxy, path, thread_id, body=None):
+        from urllib.error import HTTPError
+        from urllib.request import Request, urlopen
+        data = json.dumps(body or dict(model="fixture", input=[])).encode()
+        try:
+            with urlopen(Request(proxy.base_url + path, data=data, headers={
+                    "Content-Type": "application/json", "thread-id": thread_id}), timeout=10) as response:
+                return response.status
+        except HTTPError as error:
+            return error.code
+
+    def episode(self, directory):
+        """One compliant episode up to the native terminal, as the Codex actor would drive it."""
+        from auriga.cortex.session.model_proxy import ModelRequestProxy
+        from test_harness import BoundaryRobot
+        store = Store(directory, dict(run_id="c0123456789ab", episode_id="ep", env_instance_id="env",
+                                      env_generation=1))
+        robot = BoundaryRobot(directory / "robot", progress=[
+            dict(phase="started", executed_steps=0),
+            dict(phase="progress", executed_steps=4, stage_index=1),
+            dict(phase="progress", executed_steps=7, stage_index=2, episode_terminal=dict(self.ENDED))],
+            receipt=dict(status="stopped", reason="stage_2_stopped", stop_confirmed=True, executed_native_steps=7,
+                         physics_advanced=True), terminals=[dict(self.ENDED)])
+        harness = Harness(store, robot)
+        harness.compliance = self.PROFILE
+        harness.start()
+        proxy = ModelRequestProxy("http://127.0.0.1:%d/v1" % self.server.server_port).start()
+        self.addCleanup(proxy.close)
+        harness.model_proxy = proxy
+        # A parallel tool call's model request (a subagent) is in flight when the program starts.
+        in_flight = []
+        parallel = threading.Thread(target=lambda: in_flight.append(self.post(proxy, "/responses", "subagent")))
+        parallel.start()
+        self.assertTrue(self.entered.wait(5))
+        action = dict(schema_version="0.1", **harness.identity, world_kind="observed", action_id="stage-program",
+                      based_on_observation_id=harness.latest["observation_id"], frame_id=FRAME_ID,
+                      tcp_config_id=TCP_CONFIG_ID, mode="absolute", limits_profile="simulation-slow-v1",
+                      timeout_s=30, path=dict(kind="backend_free", orientation="backend_free", blend_radius_m=0,
+                                              position_tolerance_m=0.005, waypoints=[dict(left=dict(
+                                                  position_m=[0.01, 0, 1], quaternion_xyzw=[0, 0, 0, 1]))]),
+                      gripper_events=[])
+        receipt = harness.execute(action, dict(tool_call_id="robot-action"))["receipt"]
+        parallel.join(5)
+        # After the tool result the actor's next request, an automatic compaction and a subagent request follow.
+        late = [self.post(proxy, path, thread) for path, thread in
+                (("/responses", "actor"), ("/responses/compact", "actor"), ("/responses", "subagent"))]
+        return store, robot, harness, proxy, receipt, in_flight, late
+
+    def test_no_request_is_admitted_after_the_latch(self):
+        store, robot, harness, proxy, receipt, in_flight, late = self.episode(self.root / "run")
+        self.addCleanup(store.close)
+        self.assertEqual((receipt["status"], receipt["executed_native_steps"]), ("stopped", 7))
+        self.assertTrue(harness.episode_done.is_set())
+        self.assertEqual(in_flight, [502])                              # cancelled at the latch, never delivered
+        self.assertEqual(late, [409, 409, 409])                         # episode closed
+        self.assertEqual(len(self.upstream_requests), 1)               # only the call already in flight
+        with proxy.lock:
+            kinds = [event["kind"] for event in proxy.events]
+        closed = kinds.index("model_admission_closed")
+        self.assertNotIn("model_call_started", kinds[closed:])
+        self.assertEqual((proxy.request_count, proxy.admission_refusals), (0, 3))
+        self.assertEqual(harness.model_admission_closure,
+                         dict(reason="native_episode_ended", cancelled_calls=1, status="closed"))
+        self.assertFalse(proxy.transport_blocked)
+
+    async def test_the_failed_turn_is_an_expected_stop_and_the_episode_scores_success(self):
+        from contextlib import redirect_stdout
+        import io
+        from aiohttp import web
+        from auriga.apps.evaluation.episode import record_evaluation
+        from auriga.apps.gateway.server import serve
+        for evaluation in ("recorded", "missing"):
+            with self.subTest(evaluation=evaluation):
+                self.entered.clear()
+                directory = self.root / evaluation
+                store, robot, harness, proxy, _, _, late = await asyncio.to_thread(self.episode, directory)
+                self.assertEqual(late, [409, 409, 409])
+                done = threading.Event()
+                done.set()
+                session = SimpleNamespace(
+                    thread_id="thread", state="failed", turn_done=done, model_proxy=proxy,
+                    turn_result={"status": "failed", "error": {"message": "unexpected status 409: episode closed"}},
+                    model="fixture", provider="fixture", price_card=None)
+
+                def evaluate():
+                    if evaluation == "missing":
+                        raise RuntimeError("robot worker disconnected (exit=1)")
+                    return record_evaluation(store, harness.identity, dict(
+                        task_success=True, normalized_score=1.0, valid_episode=True,
+                        success_authority="robocasa env._check_success"))
+
+                def close():
+                    store.close()
+                    return {"steps": {"robot": "completed"}, "errors": [],
+                            "robot": {"native_close_acknowledged": True, "process_exit_confirmed": True,
+                                      "reader_exit_confirmed": True, "returncode": 0}}
+                workbench = SimpleNamespace(
+                    store=store, identity=harness.identity, session=session, harness=harness, status="running",
+                    app=web.Application, snapshot=lambda: {"status": "running"}, start=AsyncMock(), stop=AsyncMock(),
+                    close=AsyncMock(side_effect=close), current_unknown_actions=lambda: False,
+                    control_lock=asyncio.Lock(), has_active_programs=lambda: False,
+                    observer_evaluate=Mock(side_effect=evaluate), observer_video=Mock(return_value={}))
+                args = SimpleNamespace(
+                    run_dir=str(directory), resume=False, replay=False, price_card=None, category="benchmark",
+                    task="fixture", title="fixture", tag=[], gpu=0, max_actions=None,
+                    observation_profile="rgb_proprio_v1", seed=0, layout_id=0, port=0, prompt=None, task_notes=None,
+                    task_notes_source=None, wall_budget_s=None, exit_after_turn=False, benchmark=True)
+                with patch("auriga.apps.gateway.server.Workbench", return_value=workbench), \
+                        redirect_stdout(io.StringIO()):
+                    if evaluation == "missing":
+                        with self.assertRaisesRegex(RuntimeError, "worker disconnected"):
+                            await serve(args)
+                    else:
+                        await serve(args)
+                summary = json.loads((directory / "summary.json").read_text())
+                self.assertEqual((summary["primary_outcome"], summary["task_success"], summary["normalized_score"]),
+                                 ("scored_success", True, 1.0))
+                self.assertEqual(summary["termination_reason"], "native_episode_ended")
+                self.assertEqual(summary["model_admission"], dict(reason="native_episode_ended", cancelled_calls=1,
+                                                                  status="closed", refused_requests=3))
+                if evaluation == "recorded":
+                    self.assertIsNone(summary["infrastructure_error"])
+                    self.assertEqual(summary["status"], "completed")
+                    self.assertNotIn("score_basis", summary)
+                else:
+                    # The evaluation itself failed after the verdict: recorded, but the verdict decides.
+                    self.assertIn("worker disconnected", summary["infrastructure_error"])
+                    self.assertEqual(summary["score_basis"], "native_terminal_verdict")
+                from auriga.core.storage.store import open_read_store
+                with open_read_store(directory) as reread:
+                    stops = [event for event in reread.events(limit=2000)
+                             if event["type"] == "codex.expected_native_terminal_stop"]
+                self.assertEqual(len(stops), 1)
+                self.assertEqual(stops[0]["payload"]["model_admission"]["refused_requests"], 3)
+
+    async def test_a_relay_that_cannot_close_stops_the_episode_as_an_infrastructure_failure(self):
+        """Fail closed: when the relay does not confirm the closure at the native terminal, the Harness stops the run
+        at once and the episode is an unscored infrastructure failure, although it ended natively."""
+        from contextlib import redirect_stdout
+        import io
+        from aiohttp import web
+        from auriga.apps.evaluation.episode import record_evaluation
+        from auriga.apps.gateway.server import serve
+        from test_harness import BoundaryRobot, ClosingProxy
+        directory = self.root / "close-failed"
+        store = Store(directory, dict(run_id="c0123456789ab", episode_id="ep", env_instance_id="env", env_generation=1))
+        robot = BoundaryRobot(directory / "robot", receipt=dict(status="stopped", reason="stage_0_not_achieved",
+                                                              stop_confirmed=True, executed_native_steps=7,
+                                                              physics_advanced=True), terminals=[dict(self.ENDED)])
+        harness = Harness(store, robot)
+        harness.compliance = self.PROFILE
+        harness.start()
+        harness.model_proxy = ClosingProxy(error=RuntimeError("relay unavailable"))
+        action = dict(schema_version="0.1", **harness.identity, world_kind="observed", action_id="stage-program",
+                      based_on_observation_id=harness.latest["observation_id"], frame_id=FRAME_ID,
+                      tcp_config_id=TCP_CONFIG_ID, mode="absolute", limits_profile="simulation-slow-v1",
+                      timeout_s=30, path=dict(kind="backend_free", orientation="backend_free", blend_radius_m=0,
+                                              position_tolerance_m=0.005, waypoints=[dict(left=dict(
+                                                  position_m=[0.01, 0, 1], quaternion_xyzw=[0, 0, 0, 1]))]),
+                      gripper_events=[])
+        harness.execute(action, dict(tool_call_id="robot-action"))
+        self.assertTrue(harness.episode_done.is_set() and harness.cancel.is_set() and not harness.accepting)
+        done = threading.Event()
+        done.set()
+        session = SimpleNamespace(thread_id="thread", state="completed", turn_done=done, model_proxy=None,
+                                  turn_result={"status": "completed"}, model="fixture", provider="fixture",
+                                  price_card=None)
+
+        def close():
+            store.close()
+            return {"steps": {"robot": "completed"}, "errors": [],
+                    "robot": {"native_close_acknowledged": True, "process_exit_confirmed": True,
+                              "reader_exit_confirmed": True, "returncode": 0}}
+        workbench = SimpleNamespace(
+            store=store, identity=harness.identity, session=session, harness=harness, status="running",
+            app=web.Application, snapshot=lambda: {"status": "running"}, start=AsyncMock(), stop=AsyncMock(),
+            close=AsyncMock(side_effect=close), current_unknown_actions=lambda: False, control_lock=asyncio.Lock(),
+            has_active_programs=lambda: False, observer_video=Mock(return_value={}),
+            observer_evaluate=Mock(side_effect=lambda: record_evaluation(store, harness.identity, dict(
+                task_success=True, normalized_score=1.0, valid_episode=True,
+                success_authority="robocasa env._check_success"))))
+        args = SimpleNamespace(
+            run_dir=str(directory), resume=False, replay=False, price_card=None, category="benchmark", task="fixture",
+            title="fixture", tag=[], gpu=0, max_actions=None, observation_profile="rgb_proprio_v1", seed=0,
+            layout_id=0, port=0, prompt=None, task_notes=None, task_notes_source=None, wall_budget_s=None,
+            exit_after_turn=False, benchmark=True)
+        with patch("auriga.apps.gateway.server.Workbench", return_value=workbench), redirect_stdout(io.StringIO()):
+            await serve(args)
+        summary = json.loads((directory / "summary.json").read_text())
+        self.assertEqual((summary["primary_outcome"], summary["scored_episode"], summary["task_success"]),
+                         ("unscored_infrastructure", False, None))
+        self.assertEqual(summary["infrastructure_error"], "model_admission_not_closed: close_failed")
+        self.assertEqual(summary["model_admission"]["status"], "close_failed")
+        self.assertEqual(summary["native_verdict"]["success"], True)          # the verdict stays recorded evidence
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
 
+from auriga.apps.evaluation.sandbox_preflight import SandboxPreflightError
 from auriga.core.config import Config
 from auriga.core.observation_policy import ACTOR_PROFILE, DEPTH_ACTOR_PROFILE
 from scripts import benchmark_group, benchmark_queue as queue, install_library_service
@@ -93,6 +94,20 @@ class QueueConfigTests(unittest.TestCase):
         self.assertEqual(omissions, [{"key": "features.sandbox_enabled", "value": False,
                                       "reason": "target_schema_omits_default"}])
 
+    def test_old_runtime_schema_omits_only_the_default_bubblewrap_path(self):
+        current = Config().to_dict()
+        schema = {name: set(fields) for name, fields in
+                  queue.runtime_config_schema(Path(__file__).parents[1]).items()}
+        schema["FeaturesConfig"].discard("sandbox_bwrap")
+        omissions = []
+        projected = queue.project_config_for_runtimes(current, [schema], omissions)
+        self.assertNotIn("sandbox_bwrap", projected["features"])
+        self.assertEqual(omissions, [{"key": "features.sandbox_bwrap", "value": None,
+                                      "reason": "target_schema_omits_default"}])
+        pinned = Config.from_dict({"features": {"sandbox_bwrap": "/opt/bubblewrap/bwrap"}}).to_dict()
+        with self.assertRaisesRegex(ValueError, "unified_config_incompatible:features.sandbox_bwrap"):
+            queue.project_config_for_runtimes(pinned, [schema])
+
     def test_old_runtime_schema_rejects_explicit_sandbox_disable(self):
         current = self.config.with_overrides({"features": {"sandbox_enabled": True}}).to_dict()
         feature_fields = set(current["features"]) - {"sandbox_enabled"}
@@ -108,6 +123,39 @@ class QueueConfigTests(unittest.TestCase):
         schema = [queue.runtime_config_schema(Path(__file__).parents[1])]
         projected = queue.project_config_for_runtimes(current, schema)
         self.assertIs(projected["features"]["sandbox_enabled"], False)
+
+    def test_checkout_without_model_relay_fields_runs_only_their_defaults(self):
+        # A frozen checkout from before the configurable model relay settings (upstream dc22d90).
+        schema = {name: set(fields) for name, fields in
+                  queue.runtime_config_schema(Path(__file__).parents[1]).items()}
+        new_fields = {"max_completed_responses", "request_model_aliases", "http_503_provider_unavailable",
+                      "compaction_tool_namespaces"}
+        schema["ModelConfig"] -= new_fields
+        omissions = []
+        projected = queue.project_config_for_runtimes(Config().to_dict(), [schema], omissions)
+        self.assertFalse(new_fields & set(projected["model"]))
+        self.assertEqual(sorted(item["key"] for item in omissions), sorted("model." + name for name in new_fields))
+        for name, value in (("max_completed_responses", 100), ("request_model_aliases", ["gpt-6-astra=gpt-6.2-astra"]),
+                            ("http_503_provider_unavailable", True), ("compaction_tool_namespaces", True)):
+            with self.subTest(name=name), \
+                    self.assertRaisesRegex(ValueError, "unified_config_incompatible:model." + name):
+                queue.project_config_for_runtimes(Config.from_dict({"model": {name: value}}).to_dict(), [schema])
+
+    def test_nested_robocasa_keys_are_audited_against_the_frozen_schema(self):
+        # The section class is RoboCasaConfig, not a name derived from the key, so its keys are projected too.
+        with patch("auriga.core.config.LOCAL_CONFIG_PATH", Path(__file__).parent / "no-local-config.json"):
+            parity = Config.load(Path(__file__).parents[1] / "configs/robocasa-v1-parity.json", environ={}).to_dict()
+        current = queue.runtime_config_schema(Path(__file__).parents[1])
+        self.assertIn("RoboCasaConfig", current)
+        self.assertEqual(queue.project_config_for_runtimes(parity, [current]), parity)
+        older = {name: set(fields) for name, fields in current.items()}
+        older["RoboCasaConfig"].discard("legacy_continuation")
+        with self.assertRaisesRegex(ValueError, "unified_config_incompatible:robocasa.legacy_continuation"):
+            queue.project_config_for_runtimes(parity, [older])
+        # A checkout without the RoboCasa section refuses the whole section.
+        older["Config"].discard("robocasa")
+        with self.assertRaisesRegex(ValueError, "unified_config_incompatible:robocasa$"):
+            queue.project_config_for_runtimes(parity, [older])
 
     def test_unreviewed_schema_drift_fails_closed_even_at_default(self):
         current = Config().to_dict()
@@ -130,6 +178,46 @@ class QueueConfigTests(unittest.TestCase):
         sample.assert_not_called()
         launch.assert_not_called()
         self.assertFalse(output.exists())
+
+    def sandboxed_manifest(self, cases=None, **features):
+        config = Config.from_dict({"features": {"sandbox_enabled": True, **features}})
+        return queue.configured_manifest({"cases": cases or [self.case]}, config)
+
+    def test_sandboxed_queue_fails_closed_before_any_gpu_or_case(self):
+        output = self.root / "refused"
+        failure = SandboxPreflightError("user_namespace", "bubblewrap could not start a process in new namespaces")
+        with patch("auriga.apps.evaluation.sandbox_preflight.sandbox_preflight", side_effect=failure) as check, \
+                patch.object(queue, "sample_gpus") as sample, patch.object(queue.subprocess, "Popen") as launch, \
+                self.assertRaisesRegex(SandboxPreflightError, "^sandbox_preflight_failed:user_namespace: .*"
+                                                              "host fix: allow unprivileged user namespaces"):
+            queue.run_queue(self.sandboxed_manifest(), output)
+        sample.assert_not_called()
+        launch.assert_not_called()
+        self.assertFalse(output.exists())
+        (config,), keywords = check.call_args
+        self.assertTrue(config.features.sandbox_enabled)
+        # The case's checkout and the parent of its run directory (other episodes) are hidden paths of the probe.
+        self.assertTrue({Path(self.case["cwd"]), self.root} <= set(keywords["hidden_paths"]))
+
+    def test_sandboxed_queue_records_one_preflight_per_sandbox_setting(self):
+        cases = [self.case, {**self.case, "run_dir": str(self.root / "run-b"), "title": "second"}]
+        report = {"status": "passed", "bwrap": "/opt/bubblewrap/bwrap", "landlock_abi": 1}
+        output = self.root / "queue"
+        with patch("auriga.apps.evaluation.sandbox_preflight.sandbox_preflight", return_value=report) as check, \
+                patch.object(queue, "sample_gpus", return_value={"gpus": [], "error": None}):
+            queue.run_queue(self.sandboxed_manifest(cases, sandbox_package_egress=False), output, wait_timeout_s=.001)
+        check.assert_called_once()
+        self.assertFalse(check.call_args.args[0].features.sandbox_package_egress)
+        self.assertEqual(json.loads((output / "config.json").read_text())["sandbox_preflight"], [report])
+        self.assertEqual(json.loads((output / "state.json").read_text())["scheduling"]["sandbox_preflight"], [report])
+
+    def test_unsandboxed_queue_runs_no_preflight(self):
+        output = self.root / "plain"
+        with patch("auriga.apps.evaluation.sandbox_preflight.sandbox_preflight",
+                   side_effect=AssertionError("preflight ran")), \
+                patch.object(queue, "sample_gpus", return_value={"gpus": [], "error": None}):
+            queue.run_queue(queue.configured_manifest({"cases": [self.case]}, Config()), output, wait_timeout_s=.001)
+        self.assertNotIn("sandbox_preflight", json.loads((output / "config.json").read_text()))
 
     def test_oom_recovery_accepts_recorded_runtime_projection(self):
         source = (Path(__file__).parents[1] / "auriga/core/config.py").read_text()

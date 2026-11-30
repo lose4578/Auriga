@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "backend": {
+    "environment": "robocasa",
+    "robot_model_id": "panda-omron"
+  },
+  "model": {
+    "name": "gpt-6-astra",
+    "effort": "high",
+    "max_completed_responses": 100,
+    "request_model_aliases": [
+      "gpt-5.6-terra=gpt-6-sol",
+      "gpt-6-astra=gpt-6.2-astra"
+    ],
+    "native_memories": false,
+    "http_503_provider_unavailable": true,
+    "compaction_tool_namespaces": false
+  },
+  "run": {},
+  "features": {
+    "observation_profile": "rgb_proprio_v1",
+    "completion_guidance": "none",
+    "bounded_continuation": true,
+    "recovery_evidence": true,
+    "default_task_notes": true,
+    "sandbox_enabled": true,
+    "sandbox_package_egress": false,
+    "enable_wait": false,
+    "disabled_tools": [
+      "robot_information",
+      "robot_policy_step"
+    ],
+    "self_briefing": false,
+    "task_instruction_overrides": false,
+    "external_perception": false,
+    "held_perception": false,
+    "vggt_height": false,
+    "object_table": false,
+    "scene3d": false,
+    "object_table_observe": false,
+    "scene3d_observe": false,
+    "pose_skill": false,
+    "depth_skills": false,
+    "depth_auto_feedback": false,
+    "depth_event_payload": false
+  },
+  "robocasa": {
+    "split": "pretrain",
+    "compliance": "policy_observations_v2",
+    "success_check": "every_step",
+    "horizon": "official",
+    "trial_protocol": "official_sequential",
+    "cameras": "official_v1",
+    "state_record": "observation_v1",
+    "episode_identity": "instruction_only",
+    "stage_step_receipts": true,
+    "preview_step_estimates": true,
+    "speed_control": true,
+    "step_economy": true,
+    "carry_safety": true,
+    "continuation": "neutral",
+    "object_table": true,
+    "legacy_worker_contract": false,
+    "legacy_task_queries": false,
+    "legacy_navview_camera": false,
+    "legacy_world_maps": false,
+    "legacy_observation_contract": false,
+    "guidance": true,
+    "public_task_rules": true,
+    "public_task_rules_catalog": "v2",
+    "legacy_continuation": false,
+    "sam_endpoint": "http://127.0.0.1:18333",
+    "sam_timeout_s": 30,
+    "object_table_max_rows": 20
+  }
+}

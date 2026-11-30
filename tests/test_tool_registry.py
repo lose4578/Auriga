@@ -359,6 +359,97 @@ class ToolRegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'tool_disabled_by_config'):
             runner._invoke('fixture_read', {'value': 1}, {})
 
+    def replacement(self, name='robot_action', **changes):
+        calls = []
+        def read(context, arguments, correlation):
+            calls.append((name, deepcopy(arguments), bool(correlation.get('program_id'))))
+            return ToolOutput({'value': arguments['value']}).response()
+        definition = dict(type='function', name=name, description='Backend-specific ' + name + ' for this run.',
+            inputSchema=dict(type='object', properties={'value': {'type': 'integer', 'description': 'Echoed.'}},
+                required=['value'], additionalProperties=False))
+        spec = ToolSpec(definition, read, frozenset({'actor', 'program'}), api_version='2.0', replaces_builtin=True,
+            output_schemas={'data': dict(type='object', properties={'value': {'type': 'integer'}},
+                required=['value'], additionalProperties=False)})
+        from dataclasses import replace
+        return replace(spec, **changes), calls
+
+    def test_replacing_plugin_takes_the_builtin_name_and_catalog_entry(self):
+        builtin = create_registry()
+        plugin, _ = self.replacement()
+        registry = create_registry([plugin])
+        self.assertEqual(registry.names, builtin.names)
+        self.assertEqual(registry.spec('robot_action', role='actor').definition, plugin.definition)
+        self.assertEqual(registry.spec('robot_action', role='actor').api_version, '2.0')
+        # The plugin registers in its tool_specs position (after every built-in), the built-in nowhere.
+        self.assertEqual(list(registry._specs)[-1], 'robot_action')
+        self.assertEqual([name for name in registry._specs if name != 'robot_action'],
+                         [name for name in builtin._specs if name != 'robot_action'])
+        # Without the declaration the same name is still a duplicate, and nothing else can be replaced.
+        from dataclasses import replace
+        with self.assertRaisesRegex(ValueError, '^duplicate_tool:robot_action$'):
+            create_registry([replace(plugin, replaces_builtin=False)])
+        for name in ('fixture_read', 'scene_query'):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, '^replaces_unknown_builtin:' + name + '$'):
+                create_registry([self.replacement(name)[0]])
+        with self.assertRaisesRegex(ValueError, '^duplicate_tool:robot_action$'):
+            builtin.register(plugin)                         # a live registry never swaps a declaration
+        with self.assertRaisesRegex(ValueError, '^invalid_tool_replaces_builtin:robot_action$'):
+            ToolRegistry([replace(plugin, replaces_builtin=1)])
+        with self.assertRaisesRegex(ValueError, '^duplicate_tool:robot_action$'):
+            create_registry([plugin, plugin])
+
+    def test_a_backend_implementation_keeps_the_builtin_catalog_position(self):
+        """backend.environment='robocoliseum': create_registry builds the backend's robot_action (declared
+        ToolSpec.replaces_builtin by runtime/actions/robocoliseum.make_tool) in the built-in's catalog position, as
+        the RoboColiseum branch did; a tool_specs replacement of that name is then a second one (duplicate_tool)."""
+        from auriga.runtime.actions.robocoliseum import make_tool
+        config = Config.from_dict({'backend': {'environment': 'robocoliseum', 'robot_model_id': 'G2_omnipicker'}})
+        self.assertIs(make_tool(config).replaces_builtin, True)
+        builtin = list(create_registry(runtime=Config())._specs)
+        registry = create_registry(runtime=config)
+        names = list(registry._specs)
+        position = builtin.index('robot_action')
+        self.assertEqual(names[:position + 1], builtin[:position + 1])
+        self.assertEqual(registry.spec('robot_action', role='actor').definition, make_tool(config).definition)
+        self.assertNotEqual(registry.spec('robot_action', role='actor').definition,
+                            create_registry().spec('robot_action', role='actor').definition)
+        plugin, _ = self.replacement()
+        with self.assertRaisesRegex(ValueError, '^duplicate_tool:robot_action$'):
+            create_registry([plugin], runtime=config)
+
+    def test_replacing_plugin_is_invoked_from_both_real_ports(self):
+        # vision_compare: a read-only built-in the program broker does not special-case by name (the broker fills a
+        # default timeout_s into program robot_action calls without a mode, which only the built-in schema accepts).
+        for name in ('robot_action', 'vision_compare'):
+            with self.subTest(name=name):
+                plugin, calls = self.replacement(name)
+                store = Store(self.root/('replacing-' + name), dict(run_id='replacing', episode_id='ep',
+                                                                   env_instance_id='env', env_generation=1))
+                self.addCleanup(store.close)
+                harness = Harness(store, FixtureRobot(self.root/('robot-' + name)), tool_specs=[plugin])
+                harness.thread_id = 'thread'
+                harness.capabilities = {'fixture': True}
+                catalog = {item['name']: item for item in harness.tool_registry.catalog(harness)}
+                self.assertEqual(catalog[name], plugin.definition)
+                response = harness.handle_tool(dict(threadId='thread', turnId='turn', callId='replaced',
+                    tool=name, arguments={'value': 3}))
+                self.assertEqual(json.loads(response['contentItems'][0]['text']), {'value': 3})
+                with self.assertRaises(ToolInputError):              # the built-in schema is gone, not merged
+                    harness.handle_tool(dict(threadId='thread', turnId='turn', callId='builtin-shape',
+                        tool=name, arguments={'stages': []} if name == 'robot_action' else {'observation_ids': []}))
+                expected = [(name, {'value': 3}, False)]
+                if name == 'vision_compare':
+                    runner = ProgramRunner(program_services(harness))
+                    self.addCleanup(runner.close)
+                    result = runner.run(dict(source="from auriga_client import AurigaClient\n"
+                        "print(AurigaClient().call('vision_compare', {'value': 5})['data'])"),
+                        dict(thread_id='thread', turn_id='turn', tool_call_id='program-replaced'))
+                    self.assertEqual(result['status'], 'succeeded', result)
+                    self.assertEqual(result['call_summary']['failed_calls'], 0)
+                    expected.append((name, {'value': 5}, True))
+                self.assertEqual(calls, expected)
+                self.assertEqual(harness.robot.executions, 0)
+
     def test_physical_plugin_cannot_bypass_program_invocation_authorization(self):
         executions = []
         def perform(runtime, args, correlation):

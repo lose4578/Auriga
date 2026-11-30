@@ -317,6 +317,8 @@ def _recorded_result(summary, evaluation, run_status):
     if partial is None and status in {"unscored", "partial"} and evaluation:
         partial = {key: evaluation[key] for key in ("normalized_score", "native_process_score", "native_reward", "task_success", "valid_episode", "success_authority", "authority") if key in evaluation}
     explanation = []
+    if (summary.get('validation_reconciliation') or {}).get('applied') is True:
+        explanation.append('本次为无控制模型的原生接口验收；验收状态与官方任务得分分别展示，原始归档保持不变。')
     if isinstance(summary.get("failure_reason"), dict):
         explanation.append("任务失败原因：" + summary["failure_reason"]["label"] + "。任务成功状态与过程得分分别记录。")
     if summary.get("scoring_reconciliation", {}).get("applied"):
@@ -349,6 +351,9 @@ def _recorded_result(summary, evaluation, run_status):
         explanation.append(f"原生过程分记录为 {native['native_process_score']:g} / 100，来自 RoboDojo RewardManager；native_reward 记录为 {native['native_reward']!s}，与过程分是不同字段。")
     explanation.append("本次逐条件真假、阶段到达记录及逐项得分明细未记录，不能仅根据总分反推出每项是否完成。")
     return dict(status=status, scored_episode=scored, primary_outcome=outcome, normalized_score=normalized,
+                validation_status=summary.get('validation_status'),
+                execution_role=summary.get('execution_role'), control_model_calls=summary.get('control_model_calls'),
+                native_validation=summary.get('native_validation'),
                 task_outcome=summary.get("task_outcome"), score_status=summary.get("score_status"),
                 failure_reason=summary.get("failure_reason"), scoring_policy=summary.get("scoring_policy"),
                 scoring_reconciliation=summary.get("scoring_reconciliation"), native_evaluation_snapshot=summary.get("native_evaluation_snapshot"),
@@ -421,6 +426,7 @@ class TaskReviewService:
         manifest_path = directory / "manifest.json"
         summary_path = entry["path"] / "summary.json"
         evaluation_path = directory / "evaluation.json"
+        case_path = directory / "case.json"
         manifest = read_json(manifest_path, {})
         summary = load_effective_summary(entry["path"], directory,
             summary=read_json(summary_path) or entry["item"].get("summary", {}))
@@ -433,7 +439,8 @@ class TaskReviewService:
             evaluation = {}
         rules, rules_stamp = self._rules_for(task)
         installed = self._installed_version() if rules["files"] else {"commit": None, "diff_sha256": None}
-        signature = (str(directory), task, tuple(_stamp(path) for path in (manifest_path, summary_path, evaluation_path, directory / "events.sqlite", directory / "events.sqlite-wal")),
+        signature = (str(directory), task, tuple(_stamp(path) for path in (manifest_path, summary_path, evaluation_path, case_path, directory / "events.sqlite", directory / "events.sqlite-wal",
+                                                                         directory / 'policy/manifest.json', directory / 'policy/acceptance.json')),
                      rules_stamp, json.dumps(installed, sort_keys=True), json.dumps(summary, sort_keys=True), entry["item"].get("status"))
         cache_key = str(entry["path"])
         cached = self._reviews.get(cache_key)
@@ -448,8 +455,21 @@ class TaskReviewService:
                               "当前安装目录没有此任务的可用源码与配置，未补写评分规则。")
         templates = rules.pop("templates")
         instruction = _recorded_instruction(directory) or manifest.get("task_instruction")
+        instruction_source = "recorded_observation"
+        if not instruction and summary.get("environment") == "robocoliseum":
+            # The outer run has no fabricated Store. Read only the archived
+            # official instruction text, never evaluator rules or hidden state.
+            case = read_json(case_path, {})
+            archived = case.get("instruction")
+            if (case.get("version") == 1 and case.get("task") == task
+                    and case.get("case_id") == summary.get("case_id")
+                    and isinstance(archived, str) and archived.strip()):
+                if summary.get("task_instruction") not in (None, archived):
+                    issues.append("运行结论中的任务文本与已冻结case不一致，未采用该文本。")
+                else:
+                    instruction, instruction_source = archived, "archived_official_case_instruction"
         if instruction:
-            description = dict(text=instruction, source_kind="recorded_observation", status="recorded")
+            description = dict(text=instruction, source_kind=instruction_source, status="recorded")
         else:
             description = dict(text="\n".join(templates) or None, source_kind="installed_task_source" if templates else None,
                                status="template" if templates else "not_recorded")

@@ -29,7 +29,7 @@ DIGEST = "0123456789abcdef" * 4
 ARTIFACT = "artifact:" + "a" * 64 + "-" + "b" * 16
 LONG_OBSERVATION = "observation-" + "c" * 32
 PLANTED = f"sha256={DIGEST} see {ARTIFACT} and {LONG_OBSERVATION}"
-INSTRUCTIONS_FILE = "/Users/wangchengcheng/runs/run-7/private/opencode/instructions/AURIGA.md"
+INSTRUCTIONS_FILE = "/Users/example/runs/run-7/private/opencode/instructions/AURIGA.md"
 # opencode 1.19.5 packages/opencode/src/session/retry.ts RETRYABLE_MESSAGE_PATTERNS (checked on the error message and
 # on the response body of an APIError; the generic branch for other errors also retries "exhausted"/"unavailable").
 RETRYABLE_MESSAGE_PATTERNS = [re.compile(p, re.I) for p in (

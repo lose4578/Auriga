@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "backend": {
+    "environment": "robocasa",
+    "robot_model_id": "panda-omron"
+  },
+  "model": {
+    "name": "gpt-6-astra",
+    "effort": "high",
+    "max_completed_responses": 100,
+    "request_model_aliases": [
+      "gpt-5.6-terra=gpt-6-sol",
+      "gpt-6-astra=gpt-6.2-astra"
+    ],
+    "native_memories": false,
+    "http_503_provider_unavailable": true,
+    "compaction_tool_namespaces": false
+  },
+  "run": {},
+  "features": {
+    "observation_profile": "rgb_proprio_v1",
+    "completion_guidance": "none",
+    "bounded_continuation": true,
+    "recovery_evidence": true,
+    "default_task_notes": true,
+    "sandbox_enabled": false,
+    "enable_wait": false,
+    "disabled_tools": [
+      "robot_information",
+      "robot_policy_step"
+    ],
+    "self_briefing": false,
+    "task_instruction_overrides": false,
+    "external_perception": false,
+    "held_perception": false,
+    "vggt_height": false,
+    "object_table": false,
+    "scene3d": false,
+    "object_table_observe": false,
+    "scene3d_observe": false,
+    "pose_skill": false,
+    "depth_skills": false,
+    "depth_auto_feedback": false,
+    "depth_event_payload": false
+  },
+  "robocasa": {
+    "split": "target",
+    "object_table": true,
+    "legacy_worker_contract": true,
+    "legacy_task_queries": true,
+    "legacy_navview_camera": true,
+    "legacy_world_maps": true,
+    "legacy_observation_contract": true,
+    "guidance": true,
+    "legacy_continuation": true,
+    "sam_endpoint": "http://127.0.0.1:18333",
+    "sam_timeout_s": 30,
+    "object_table_max_rows": 20
+  }
+}

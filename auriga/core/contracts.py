@@ -96,6 +96,12 @@ def validate_depth_metadata(camera, storage_field="depth_ref"):
     """Depth belongs to the same raster/frame as RGB; arrays remain in an NPZ artifact."""
     if storage_field not in ("depth_ref", "depth_path"):
         raise ValueError("invalid_depth_storage_field")
+    if camera.get("depth_available") is False:
+        if (any(key in camera for key in ("depth_path", "depth_ref", "depth_shape", "depth_clip_m", "depth_unit", "depth_kind"))
+                or not isinstance(camera.get("depth_unavailable_reason"), str)
+                or not camera["depth_unavailable_reason"].strip()):
+            raise ValueError("invalid_unavailable_depth_metadata")
+        return camera
     reference = camera.get(storage_field)
     if not isinstance(reference, str) or not reference or ("depth_path" if storage_field == "depth_ref" else "depth_ref") in camera:
         raise ValueError("invalid_depth_reference")
@@ -127,6 +133,32 @@ def validate_action(value, identity, observation_id, capabilities):
         raise ValueError("missing_action_id")
     if value.get("mode") != "absolute" or value.get("frame_id") != capabilities["frame_id"] or value.get("tcp_config_id") != capabilities["tcp_config_id"]:
         raise ValueError("unsupported_frame_tcp_or_mode")
+    if value.get("type") == "BackendPrimitiveAction":
+        # A primitive the backend declares in capabilities.backend_primitives (RoboCasa: robot_stages); the shared
+        # gate checks identity, declaration and deadline, and the backend's own validate_action checks arguments.
+        if value.get("primitive") not in (capabilities.get("backend_primitives") or ()):
+            raise ValueError("unsupported_capability:backend_primitive")
+        if not isinstance(value.get("args"), dict):
+            raise ValueError("invalid_action: args must be an object")
+        timeout = value.get("timeout_s")
+        if type(timeout) not in (int, float) or not math.isfinite(timeout) or not 0 < timeout <= capabilities.get("max_timeout_s", 300):
+            raise ValueError("invalid_timeout_s")
+        return value
+    if value.get("type") == "RoboColiseumAction":
+        # Season II robots (robocoliseum.embodiment_profile beyond the G2 profiles) name their profile here.
+        profile = (capabilities.get("robocoliseum_action") or {}).get("embodiment_profile")
+        if profile is None and capabilities.get("robot_model_id") not in {"G2_omnipicker", "G2_omnipicker_scoop"}:
+            raise ValueError("unsupported_capability:robocoliseum_action")
+        from ..robot.backends.robocoliseum.contract import validate_action as validate_g2
+        if (capabilities.get("body_control") or {}).get("chassis") is True:
+            # robocoliseum.chassis_control (Season II wbc robot, profile g2_crsb_90d): the backend admits wheels.
+            validate_g2(value, chassis=True)
+        elif profile is None:
+            validate_g2(value)
+        else:
+            from ..robot.backends.robocoliseum.embodiments import spec as embodiment_spec
+            validate_g2(value, spec=embodiment_spec(profile))
+        return value
     if value.get("type") == "BatchAction":
         from ..robot.motion.batch_contract import validate_batch_action
         validate_batch_action(value, capabilities)

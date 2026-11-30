@@ -164,6 +164,38 @@ def completed_turn_evidence(store, *, thread_id, turn_id, episode_id,
                 activity.add("preview_result:" + _digest({key: value for key, value in evidence.items()
                     if key not in ("label", "observation_id")}))
             continue
+        if event.get("type") == "action.stage_preview":
+            # A backend-native stage preview (RoboCasa robot_action mode=preview): kinematic reachability only, no
+            # native-step cost, recorded by the tool as action.stage_preview at the previewed observation.
+            params = calls.get(call_key, {})
+            arguments = params.get("arguments") or {}
+            observation = observations.get(payload.get("observation_id"), {})
+            if (params.get("tool") != "robot_action" or not isinstance(arguments, dict)
+                    or arguments.get("mode") != "preview" or payload.get("physics_advanced") is not False
+                    or payload.get("status") not in ("planned", "unreachable") or not observation
+                    or type(native_action_count) is not int or native_action_count < 0):
+                continue
+            fingerprints = recovery_fingerprints("robot_action", arguments,
+                observations=observations, episode_id=episode_id)
+            state_reference = observation.get("robot_state_ref")
+            blocked = [f'stage_{row.get("index")}.{target}' for row in payload.get("stages", []) if isinstance(row, dict)
+                       for target in row.get("unreachable_targets") or []]
+            evidence = dict(candidate_id=_digest(sorted(fingerprints)), label="stage_preview",
+                observation_id=payload.get("observation_id"),
+                measured_state_sha256=_digest(state_reference if isinstance(state_reference, str)
+                                              else [episode_id, observation.get("sim_step")]),
+                native_action_count=native_action_count, native_steps_remaining=None, nominal_native_steps=None,
+                status=payload["status"], feasible=payload["status"] == "planned",
+                reason=("unreachable:" + ",".join(blocked[:4])) if blocked else None,
+                exceeds_episode_budget=False, trajectory_available=False)
+            outcome = {key: value for key, value in evidence.items() if key not in ("label", "observation_id")}
+            activity.difference_update(fingerprints)
+            if (evidence["candidate_id"], _digest(outcome)) in candidate_results:
+                continue
+            candidate_results.add((evidence["candidate_id"], _digest(outcome)))
+            result["candidates"].append(evidence)
+            activity.add("preview_result:" + _digest(outcome))
+            continue
         binding, budget = payload.get("state_binding"), payload.get("action_budget")
         # Unknown and mismatched accounting is not evidence of budget failure.
         if (not isinstance(binding, dict) or not isinstance(budget, dict)

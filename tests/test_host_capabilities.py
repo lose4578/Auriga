@@ -96,7 +96,7 @@ class ProbeTests(unittest.TestCase):
                 self.assertTrue(caps.landlock() and caps.seccomp(), composite.__name__)
         if caps.program_isolation():
             self.assertTrue(caps.linux_runtime_tools())
-            self.assertGreaterEqual(caps.landlock_abi(), 4)
+            self.assertGreaterEqual(caps.landlock_abi(), 1)
 
 
 if __name__ == "__main__":

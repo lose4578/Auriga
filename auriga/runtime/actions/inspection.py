@@ -160,7 +160,9 @@ def inspect_trajectory(harness, args, correlation, *, cached_action=False, struc
     return output.content_parts() if structured else output.content_items()
 
 
-def contact_overlay(harness, args, correlation, *, structured=False):
+def contact_overlay(harness, args, correlation, *, structured=False, renderer=None):
+    """``renderer`` (default: the ARX X5 ``render_contact_overlay``) has its signature;
+    robocoliseum.contact_geometry='registered' passes the G2 renderer."""
     import cv2
     import numpy as np
     from PIL import Image
@@ -177,7 +179,7 @@ def contact_overlay(harness, args, correlation, *, structured=False):
         raw = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_COLOR)
         if raw is None:
             raise ValueError('contact_overlay_rgb_unavailable')
-        overlay, metadata = render_contact_overlay(camera, raw, arms=args.get('arms', ['left', 'right']),
+        overlay, metadata = (renderer or render_contact_overlay)(camera, raw, arms=args.get('arms', ['left', 'right']),
             selections=args.get('selections'), targets=args.get('targets'))
         encoded, _ = encode_image(Image.fromarray(cv2.cvtColor(overlay, cv2.COLOR_BGR2RGB)),
                                   harness.image_settings, storage=True)

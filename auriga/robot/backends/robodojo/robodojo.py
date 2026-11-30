@@ -43,6 +43,11 @@ class RobotBackend(RobotProcess):
     validate_action = staticmethod(validate_action)
     compile_action = staticmethod(compile_action)
     robot_binding = get_robodojo_robot()
+    # Startup facts (robot/backends/factory.py backend_class): RoboDojo tasks, the ARX X5 operation notes and the
+    # RoboDojo public task rules.
+    benchmark_name = "RoboDojo"
+    arx_operation_notes = True
+    public_task_rules = True
 
     def __init__(self, robodojo_root=None, python=None,
                  gpu_id=None, task=None, run_dir="runs/robot", seed=None, layout_id=None,

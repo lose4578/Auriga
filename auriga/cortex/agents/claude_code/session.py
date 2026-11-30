@@ -346,10 +346,11 @@ class ClaudeCodeSession(McpSessionMixin, AgentSession):
         ports = [urlsplit(self.model_proxy.base_url).port, urlsplit(self.bridge.url).port]
         if None in ports:
             raise ValueError("claude_code_sandbox_requires_loopback_ports")
-        snapshot = snapshot_actor_source(self.private / "actor-source")
+        snapshot = snapshot_actor_source(self.private / "actor-source", self.config.backend.environment)
         self._sandbox_ipc = claude_options.prepare_sandbox_ipc(self.root)
         return claude_options.SandboxPlan(ipc=self._sandbox_ipc, ports=tuple(ports), packages=True,
-                                          read_paths=((snapshot, claude_options.HARNESS_SOURCE_MOUNT),))
+                                          read_paths=((snapshot, claude_options.HARNESS_SOURCE_MOUNT),),
+                                          bwrap=self.config.features.sandbox_bwrap)
 
     def _validate_resume(self, previous, thread_id, tools):
         if not previous:

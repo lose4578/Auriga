@@ -19,15 +19,21 @@ import uuid
 from auriga.apps.library.scoring import load_effective_summary
 from auriga.cortex.agents.factory import agent_backend, backend_requirements, evidence_client
 from auriga.cortex.session.pidfd import pidfd_open, pidfd_send_signal
-from auriga.core.config import EXTERNAL_PERCEPTION_FIELDS, MOTION_THRESHOLD_FIELDS, AgentConfig, Config, QueueConfig, cli_overrides
+from auriga.core.config import (EXTERNAL_PERCEPTION_FIELDS, MOTION_THRESHOLD_FIELDS, ROBOCASA_COMPLIANT_SETTINGS,
+                               TRIAL_RUN_FIELDS, AgentConfig, Config, QueueConfig, cli_overrides, section_classes)
 from auriga.core.presentation.actor_payload import ACTOR_PAYLOAD_PROFILES, DEFAULT_ACTOR_PAYLOAD_PROFILE
 from auriga.core.observation_policy import ACTOR_PROFILES, has_calibration
 from auriga.apps.library.experiments import atomic_json
 from auriga.apps.evaluation.provenance import CHECKOUT_LAYOUTS, bind_sources, checkout_environment, checkout_layout, verify_source
 from auriga.core import legacy_names as legacy
 
-from .retry import (retry_policy, retry_delay, retry_run_dir, logical_id,
-                    oom_evidence, cleanup_confirmed, logical_tasks, recover_oom, recovered_command)
+from auriga.robot.backends.factory import chain_artifacts, retryable_native_failures, trial_finish_timeout_s
+from .retry import (retry_policy, retry_delay, retry_run_dir, logical_id, manifest_environment, memory_isolation,
+                    fresh_memory_state, oom_evidence, cleanup_confirmed, logical_tasks, recover_oom, recovered_command,
+                    FRESH_MEMORY, OPAQUE_NAMING, PRE_START_ONLY, attempt_dir, case_naming, native_steps_executed,
+                    relaunch_rule, validate_opaque_case)
+from .chains import (BROKEN, CHAIN_CASE_KEYS, RELEASED, WAITING, ChainBreak, chain_plan, continuation_manifest,
+                     provisional_inheritance, resolve_artifact, verify_inherited)
 
 
 def eligible_gpu_sample(sample, indices):
@@ -91,6 +97,21 @@ FORCED_KILL_GRACE_S = 5
 GPU_LOCK_DIR = Path.home() / ".cache/auriga/gpu-locks"
 EXPERIMENT_SETTINGS = Path.home() / ".config/auriga/experiments.json"
 WAKE_THREAD_FILE = Path.home() / ".config/auriga/completion-thread"
+
+
+def trial_finish_grace_s(entry, environment):
+    """Extra s a stopping gateway of a sequential trial (a case with ``trial_index``) may need, beyond
+    SHUTDOWN_GRACE_S, to step the hold action to the horizon before it evaluates and closes (finish_trial runs after
+    every stop, also a queue stop): the backend's finish_trial timeout (factory.trial_finish_timeout_s) for the native
+    step limit the run's manifest records in its capabilities. 0 for any other case."""
+    if "trial_index" not in entry["case"]:
+        return 0.0
+    try:
+        manifest = json.loads((Path(entry["case"]["run_dir"]) / "manifest.json").read_text())
+        limit = manifest["capabilities"]["action_budget"]["native_step_limit"]
+    except (OSError, ValueError, KeyError, TypeError):
+        limit = None
+    return trial_finish_timeout_s(environment, limit)
 
 
 def experiment_environment(retry_settings=None):
@@ -340,8 +361,12 @@ class GPUReservation:
             os.fsync(self.lease.fileno())
 
 
-def reserve_gpu(gpu, memory_mib=CASE_MEMORY_MIB, headroom_mib=GPU_HEADROOM_MIB, baseline=None):
-    """Serialize cross-queue admission, reserving startup memory before Popen."""
+def reserve_gpu(gpu, memory_mib=CASE_MEMORY_MIB, headroom_mib=GPU_HEADROOM_MIB, baseline=None, max_cases_per_gpu=None):
+    """Serialize cross-queue admission, reserving startup memory before Popen.
+
+    ``max_cases_per_gpu`` (positive int or None) caps the live leases on this GPU, counted over this user's
+    cooperating queues including quarantined unconfirmed stops, independently of free memory.
+    """
     if not re.fullmatch(r"GPU-[A-Za-z0-9-]+", gpu["uuid"]): raise ValueError("Invalid GPU UUID")
     GPU_LOCK_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
     shared = (GPU_LOCK_DIR / (gpu["uuid"] + ".lock")).open("a")
@@ -366,6 +391,10 @@ def reserve_gpu(gpu, memory_mib=CASE_MEMORY_MIB, headroom_mib=GPU_HEADROOM_MIB, 
                             leases.append(lease)
                         else:
                             path.unlink()  # No owner, and no unconfirmed stopped process.
+            if max_cases_per_gpu is not None and len(leases) >= max_cases_per_gpu:
+                # Free memory alone cannot enforce the cap while another case is still allocating.
+                return None, {"reason": "gpu_case_limit", "active_leases": len(leases),
+                              "max_cases_per_gpu": max_cases_per_gpu}
             latest = sample_gpus()
             current = next((item for item in latest["gpus"] if (item["index"], item["uuid"]) == (gpu["index"], gpu["uuid"])), None)
             if current is None: return None, {"reason": "gpu_unavailable", "sample": latest}
@@ -428,15 +457,16 @@ def agent_settings(config, backend):
 def evidence_path_warnings(launch_configs):
     """Queue warnings about the evidence helper path of one manifest (design 04 §9.6 fairness rule).
 
-    ``launch_configs``: the effective launch ``Config`` of every case, in case order. Cases that enable an evidence
-    feature (``features.visual_review_model`` or ``features.self_briefing``) must all use the same effective evidence
-    client (``"codex_agent"`` or ``"relay"``); otherwise one ``comparison_evidence_path_mismatch`` warning lists the
-    case indices per client and the backends involved. Returns a list (empty when consistent). Never refuses: a
-    deliberate Codex native-versus-relay comparison is its own single-variable experiment.
+    ``launch_configs``: the effective launch ``Config`` of every case, in case order (None for a runner case, which
+    starts no gateway). Cases that enable an evidence feature (``features.visual_review_model`` or
+    ``features.self_briefing``) must all use the same effective evidence client (``"codex_agent"`` or ``"relay"``);
+    otherwise one ``comparison_evidence_path_mismatch`` warning lists the case indices per client and the backends
+    involved. Returns a list (empty when consistent). Never refuses: a deliberate Codex native-versus-relay comparison
+    is its own single-variable experiment.
     """
     clients, backends = {}, set()
     for index, config in enumerate(launch_configs):
-        if config.features.visual_review_model or config.features.self_briefing:
+        if config is not None and (config.features.visual_review_model or config.features.self_briefing):
             clients.setdefault(evidence_client(config), []).append(index)
             backends.add(agent_backend(config))
     if len(clients) < 2:
@@ -448,19 +478,42 @@ def evidence_path_warnings(launch_configs):
                         "difference as a confound"}]
 
 
-def case_launch_config(case, gpu, config=None):
+def runner_case(case):
+    """A RoboColiseum comparison case (``robocoliseum_case``: the absolute path of its frozen case file, written by
+    apps/robocoliseum/prepare.py). Its own runner validates and launches it (apps.robocoliseum.protocol.queue_command);
+    it never starts the gateway, receives no unified config and never inherits an artifact."""
+    return isinstance(case, dict) and "robocoliseum_case" in case
+
+
+def case_launch_config(case, gpu, config=None, inherited=None):
     """Effective unified config of one benchmark ``case`` launched on ``gpu`` over ``config`` (default ``Config()``),
-    as the gateway will resolve it; the case must already have passed ``command``'s field validation."""
+    as the gateway will resolve it; the case must already have passed ``command``'s field validation. ``inherited``
+    (a chained case: ``{path, sha256}`` of its predecessor's artifact) sets run.inherited_artifact(_sha256)."""
     tags = case["tag"] if isinstance(case["tag"], list) else [case["tag"]]
     launch_case = {**case, "tag": tags, "benchmark": True, "gpu": gpu, "category": "benchmark"}
-    launch_case.pop("experiment_condition", None)
+    for key in ("experiment_condition", *CHAIN_CASE_KEYS):
+        launch_case.pop(key, None)
+    if inherited is not None:
+        launch_case.update(inherited_artifact=inherited["path"], inherited_artifact_sha256=inherited.get("sha256"))
     return (config if config is not None else Config()).with_overrides(cli_overrides(launch_case))
 
 
-def command(case, gpu, *, config=None, config_path=None):
+def command(case, gpu, *, config=None, config_path=None, inherited=None):
+    """The gateway command of one manifest ``case`` on ``gpu`` after validating its fields. A chained case passes its
+    predecessor's artifact as ``inherited`` (``{path, sha256}``; at validation the provisional path alone). A runner
+    case (runner_case) is validated and launched by its own runner."""
+    if runner_case(case):
+        if inherited is not None or "depends_on" in case or "trial_index" in case:
+            raise ValueError("robocoliseum_case_cannot_chain_or_trial")
+        from ..robocoliseum.protocol import queue_command
+        return queue_command(case, gpu)
     required = {"cwd", "run_dir", "task", "seed", "layout_id", "title", "tag"}
-    if not isinstance(case, dict) or required - case.keys() or case.keys() - required - {"experiment_condition", "agent_backend", "model", "effort", "codex_home", "task_notes", "task_notes_source", "pi05", "visual_review_model", "actor_payload_profile", "image_feedback_policy", "enable_wait", "tracking_guard", "joint_replan", "arm_queue", "motion_cost_preview", "airborne_handoff", "handoff_preference", "action_trajectory_delivery", "bounded_continuation", "motion_safety_guard", "trajectory_preview", "manipulation_protocol", "task_scheduling", "operation_candidates", "preview_intent", "recovery_evidence", "motion_execution_mode", "default_motion_speed_scale", "completion_guidance", "observation_profile", "motion_review", "grasp_memory_dir", "disabled_tools", "record_video", "export_video", "terminal", "vision_compare", "robotic_view", "stereo_guide", "default_task_notes", "depth_skills", "depth_auto_feedback", "depth_event_payload", "external_perception", "vggt_height", "vggt_height_mode", "vggt_endpoint", "vggt_support_z_m", "vggt_timeout_s", "object_table", "object_table_max_objects", "object_table_max_height_m", "object_table_head_exclude_px", "scene3d", "scene3d_voxel_m", "scene3d_z_above_m", "scene3d_z_below_m", "object_table_observe", "scene3d_observe", "obs3d_timeout_s", "obs3d_max_objects", "obs3d_action_overlay", "pose_skill", "held_perception"}:
+    if not isinstance(case, dict) or required - case.keys() or case.keys() - required - {"experiment_condition", *CHAIN_CASE_KEYS, "trial_index", "agent_backend", "model", "effort", "codex_home", "task_notes", "task_notes_source", "pi05", "visual_review_model", "actor_payload_profile", "image_feedback_policy", "enable_wait", "tracking_guard", "joint_replan", "arm_queue", "motion_cost_preview", "airborne_handoff", "handoff_preference", "action_trajectory_delivery", "bounded_continuation", "motion_safety_guard", "trajectory_preview", "manipulation_protocol", "task_scheduling", "operation_candidates", "preview_intent", "recovery_evidence", "motion_execution_mode", "default_motion_speed_scale", "completion_guidance", "observation_profile", "motion_review", "grasp_memory_dir", "disabled_tools", "record_video", "export_video", "terminal", "vision_compare", "robotic_view", "stereo_guide", "default_task_notes", "depth_skills", "depth_auto_feedback", "depth_event_payload", "external_perception", "vggt_height", "vggt_height_mode", "vggt_endpoint", "vggt_support_z_m", "vggt_timeout_s", "object_table", "object_table_max_objects", "object_table_max_height_m", "object_table_head_exclude_px", "scene3d", "scene3d_voxel_m", "scene3d_z_above_m", "scene3d_z_below_m", "object_table_observe", "scene3d_observe", "obs3d_timeout_s", "obs3d_max_objects", "obs3d_action_overlay", "pose_skill", "held_perception"}:
         raise ValueError("Each case requires cwd, run_dir, task, seed, layout_id, title, tag; official native limits are automatic; unsupported run options are rejected")
+    if "trial_index" in case and (type(case["trial_index"]) is not int or case["trial_index"] < 0):
+        raise ValueError("Invalid trial_index: must be a nonnegative integer")
+    if "depends_on" in case and inherited is None:
+        raise ValueError("A chained case needs its predecessor's artifact (depends_on, inherit_artifact)")
     for name in ("cwd", "run_dir", "task", "title"):
         if not isinstance(case[name], str) or not case[name].strip(): raise ValueError("Invalid " + name)
     if "experiment_condition" in case and (not isinstance(case["experiment_condition"], str)
@@ -511,11 +564,15 @@ def command(case, gpu, *, config=None, config_path=None):
     if "task_notes" in case or "task_notes_source" in case:
         if any(not isinstance(case.get(key), str) or not case[key].strip() for key in ("task_notes", "task_notes_source")) or len(case["task_notes"]) > 8000:
             raise ValueError("Public task_notes and task_notes_source must be provided together")
-    case_launch_config(case, gpu, base_config).validate_launch()
+    case_launch_config(case, gpu, base_config, inherited).validate_launch()
     args = [sys.executable, "-u", "-m", layout["module"], "--benchmark", "--observation-profile", profile,
             "--gpu", str(gpu), "--category", "benchmark"]
-    for key in ("run_dir", "task", "seed", "layout_id", "title", "agent_backend", "model", "effort", "codex_home", "task_notes", "task_notes_source", "actor_payload_profile", "completion_guidance", "motion_execution_mode", "default_motion_speed_scale", "image_feedback_policy", "handoff_preference", "action_trajectory_delivery", "vggt_height_mode", "vggt_endpoint", "vggt_support_z_m", "vggt_timeout_s", "object_table_max_objects", "object_table_max_height_m", "object_table_head_exclude_px", "scene3d_voxel_m", "scene3d_z_above_m", "scene3d_z_below_m", "obs3d_timeout_s", "obs3d_max_objects"):
+    for key in ("run_dir", "task", "seed", "layout_id", "trial_index", "title", "agent_backend", "model", "effort", "codex_home", "task_notes", "task_notes_source", "actor_payload_profile", "completion_guidance", "motion_execution_mode", "default_motion_speed_scale", "image_feedback_policy", "handoff_preference", "action_trajectory_delivery", "vggt_height_mode", "vggt_endpoint", "vggt_support_z_m", "vggt_timeout_s", "object_table_max_objects", "object_table_max_height_m", "object_table_head_exclude_px", "scene3d_voxel_m", "scene3d_z_above_m", "scene3d_z_below_m", "obs3d_timeout_s", "obs3d_max_objects"):
         if key in case: args.extend(["--" + key.replace("_", "-"), str(case[key])])
+    if inherited is not None:
+        args.extend(["--inherited-artifact", inherited["path"]])
+        if inherited.get("sha256") is not None:
+            args.extend(["--inherited-artifact-sha256", inherited["sha256"]])
     if "visual_review_model" in case:
         args.extend(["--visual-review-model", case["visual_review_model"]] if case["visual_review_model"]
                     else ["--no-visual-review-model"])
@@ -614,10 +671,12 @@ def project_config_for_runtimes(config_document, schemas, omissions=None):
     """
     if not schemas:
         return config_document
-    defaults = Config.from_dict({}).to_dict()
-
-    def class_for_field(name):
-        return "".join(part.capitalize() for part in name.split("_")) + "Config"
+    # Default snapshots omit unchanged sections and fields (agent, config.OMITTED_DEFAULT_SECTIONS and
+    # OMITTED_DEFAULT_FIELDS); default_document() supplies them to recognise omittable keys, and from_dict({}) the
+    # resolved defaults of every key it keeps (merged per section, so a section keeps its omitted fields).
+    defaults = Config.default_document()
+    for name, part in Config.from_dict({}).to_dict().items():
+        defaults[name] = {**defaults[name], **part} if isinstance(part, dict) else part
 
     def default_at(path):
         value = defaults
@@ -627,21 +686,54 @@ def project_config_for_runtimes(config_document, schemas, omissions=None):
             value = value[part]
         return value
 
-    def project(value, class_name, path):
+    def project(value, section, path):
+        # Sections are matched by the class the current Config declares for the field (robocasa -> RoboCasaConfig),
+        # not by a name derived from the key, so every nested key is checked against the frozen schema.
+        class_name = section.__name__
         declared = [schema.get(class_name) for schema in schemas]
         if any(fields is None for fields in declared):
             raise ValueError("unified_config_schema_missing:" + class_name)
         allowed = set.intersection(*(set(fields) for fields in declared))
+        children = section_classes(section)
         result = {}
         for key, part in value.items():
             if key not in allowed:
                 field_path = ".".join(path + [key])
                 omittable = {
                     "features.sandbox_enabled",
+                    # Without the field a checkout finds bwrap on PATH (null).
+                    "features.sandbox_bwrap",
+                    # Without the field a sandboxed checkout always relays PyPI (true).
+                    "features.sandbox_package_egress",
                     "features.robotic_view",
                     "features.stereo_guide",
                     "features.lean_compact",
                     "analysis",
+                    # A checkout without the field runs its own fixed budget (180 in every six-layer checkout).
+                    "model.max_completed_responses",
+                    # Without the field the relay forwards the requested model unchanged ([] = no rewrite).
+                    "model.request_model_aliases",
+                    # Without the field a checkout keeps its own fixed HTTP 503 classification.
+                    "model.http_503_provider_unavailable",
+                    # Without the field the relay never rewrites or resends a rejected request (false).
+                    "model.compaction_tool_namespaces",
+                    # A checkout without the field never applies the persist-until-terminal nudge ('off').
+                    "features.persist_until_terminal",
+                    # Without the field Codex keeps its own auto-compaction threshold (null).
+                    "model.auto_compact_token_limit",
+                    # Without the subsection the relay has no failover routes (default).
+                    "model.route_failover",
+                    # Checkouts without these sections run no RoboColiseum backend / the full-retention storage.
+                    "robocoliseum", "storage",
+                    # A checkout without these RoboCasa settings has exactly their default behaviour: no compliance
+                    # profile, the success check at the action end, no native step limit, the RPent camera set, no
+                    # observation record, the worker contract's own episode identity, a continuation turn after every
+                    # actor turn, no public task rules, the v1 receipts and previews, the executor's motion without
+                    # speed fields, step economy, carry safety or the early stop, version 1 of the task-rule
+                    # catalogue and independent episodes (no trial protocol).
+                    *(f"robocasa.{name}" for name in ROBOCASA_COMPLIANT_SETTINGS),
+                    # A checkout without the sequential trial fields runs every episode outside one (null).
+                    *(f"run.{name}" for name in TRIAL_RUN_FIELDS),
                     *(f"features.{name}" for name in MOTION_THRESHOLD_FIELDS),
                     *(f"features.{name}" for name in EXTERNAL_PERCEPTION_FIELDS),
                 }
@@ -651,13 +743,13 @@ def project_config_for_runtimes(config_document, schemas, omissions=None):
                                           "reason": "target_schema_omits_default"})
                     continue
                 raise ValueError("unified_config_incompatible:" + field_path)
-            child = class_for_field(key)
-            if isinstance(part, dict) and all(child in schema for schema in schemas):
+            child = children.get(key)
+            if isinstance(part, dict) and child is not None and all(child.__name__ in schema for schema in schemas):
                 part = project(part, child, path + [key])
             result[key] = part
         return result
 
-    return project(config_document, "Config", [])
+    return project(config_document, Config, [])
 
 
 def set_max_parallel(output, value):
@@ -697,30 +789,71 @@ def run_queue(manifest, output, wait_timeout_s=None, *, recovery=None):
     cases = manifest.get("cases")
     if not isinstance(cases, list) or not cases: raise ValueError("Manifest requires a nonempty cases list")
     cases = list(cases)  # Appended attempts must not rewrite the input manifest.
+    gateway_cases = [case for case in cases if not runner_case(case)]
     policy = retry_policy(manifest)
     # New queues resolve the default above; recovery keeps its historical fallback.
     max_parallel = manifest.get("max_parallel", len(cases))
     eligible_indices = manifest.get("eligible_gpu_indices")
     eligible_gpu_sample({"gpus": []}, eligible_indices)
     if type(max_parallel) is not int or max_parallel < 1: raise ValueError("max_parallel must be a positive integer")
+    max_cases_per_gpu = manifest.get("max_cases_per_gpu")
+    if max_cases_per_gpu is not None and (type(max_cases_per_gpu) is not int or max_cases_per_gpu < 1):
+        raise ValueError("max_cases_per_gpu must be a positive integer or null")
+    isolation = memory_isolation(manifest)
+    if isolation and any(not isinstance(case.get("grasp_memory_dir"), str) for case in cases):
+        raise ValueError("grasp_memory_isolation requires every case to name its own grasp_memory_dir")
+    naming = case_naming(manifest)
     memory_mib = manifest.get("memory_per_case_mib", CASE_MEMORY_MIB)
     headroom_mib = manifest.get("gpu_headroom_mib", GPU_HEADROOM_MIB)
     for name, value, minimum in (("memory_per_case_mib", memory_mib, 1), ("gpu_headroom_mib", headroom_mib, 0)):
         if type(value) is not int or value < minimum: raise ValueError(f"{name} must be an integer >= {minimum}")
     validation_config = (Config.from_dict(manifest["auriga_config"])
                          if recovery and "auriga_config" in manifest else config)
-    for case in cases: command(case, 0, config=validation_config)
+    # Chained cases (chains.py): validated against what the environment's backend lets a case inherit; at this point a
+    # successor's launch configuration names its predecessor's first-attempt artifact path.
+    environment = (validation_config.backend.environment if validation_config is not None
+                   else manifest_environment(manifest))
+    backend_environment = environment
+    external = manifest.get("chain_predecessors")
+    if recovery and (external or any("depends_on" in case for case in cases)):
+        raise ValueError("chained manifests are continued with --continue-from, not recovered")
+    plan = chain_plan(cases, external, chain_artifacts(environment))
+    provisional = provisional_inheritance(cases, plan)
+    for index, case in enumerate(cases):
+        command(case, 0, config=validation_config, inherited=provisional.get(index))
+    # A compliant condition relaunches only attempts that executed no native step, gives every attempt its own empty
+    # memory, and names every attempt directory by an opaque token (nothing the actor can see names its case).
+    rule = relaunch_rule(validation_config) if validation_config is not None else None
+    if rule == PRE_START_ONLY and (isolation != FRESH_MEMORY or naming != OPAQUE_NAMING):
+        raise ValueError("robocasa_compliance_requires_grasp_memory_isolation_fresh_per_attempt_and_case_naming_"
+                         "opaque_per_attempt; generate the manifest with scripts/benchmark_group.py")
+    if naming == OPAQUE_NAMING:
+        if isolation != FRESH_MEMORY:
+            raise ValueError("case_naming opaque_per_attempt requires grasp_memory_isolation fresh_per_attempt")
+        for case in cases:
+            validate_opaque_case(case)
+    # Retry evidence follows what the cases' backend environment declares retryable.
+    failures = retryable_native_failures(validation_config.backend.environment if validation_config is not None
+                                         else manifest_environment(manifest))
     effective_document = config.to_dict() if config is not None else None
     compatibility = []
     if config is not None:
+        gateway_cwds = {case["cwd"] for case in gateway_cases}
         for cwd in {case["cwd"] for case in cases}:
             require_config_gateway(cwd)
-            schema = runtime_config_schema(cwd)
+            # A runner case is launched without the unified config: its checkout is no projection target.
+            schema = runtime_config_schema(cwd) if cwd in gateway_cwds else None
             if schema is not None:
                 compatibility.append((cwd, schema))
-                if "AgentConfig" not in schema and any("agent_backend" in case for case in cases if case["cwd"] == cwd):
+                if "AgentConfig" not in schema and any("agent_backend" in case for case in gateway_cases
+                                                       if case["cwd"] == cwd):
                     # A checkout without the agent section cannot honour --agent-backend; never run it as Codex.
                     raise ValueError("unified_config_incompatible:agent")
+                if ("trial_index" not in schema.get("RunConfig", ())
+                        and any("trial_index" in case or "depends_on" in case for case in gateway_cases
+                                if case["cwd"] == cwd)):
+                    # A checkout without the sequential trial fields cannot run a trial or inherit its predecessor.
+                    raise ValueError("unified_config_incompatible:run.trial_index")
         schemas = [schema for _, schema in compatibility]
         omissions = []
         effective_document = project_config_for_runtimes(effective_document, schemas, omissions)
@@ -729,18 +862,32 @@ def run_queue(manifest, output, wait_timeout_s=None, *, recovery=None):
                 "status": "projected", "omitted_defaults": omissions,
                 "target_checkouts": [cwd for cwd, _ in compatibility]}}
     # The selected agent backend must be able to run every case before any GPU is sampled or a gateway launched;
-    # a checkout schema without the agent section was refused above (unified_config_incompatible:agent).
-    launch_configs = [case_launch_config(case, 0, validation_config) for case in cases]
+    # a checkout schema without the agent section was refused above (unified_config_incompatible:agent). A runner case
+    # starts no gateway (None): backend requirements, evidence-path warnings and the sandbox preflight skip it.
+    launch_configs = [None if runner_case(case)
+                      else case_launch_config(case, 0, validation_config, provisional.get(index))
+                      for index, case in enumerate(cases)]
     for launch_config in launch_configs:
-        backend_requirements(launch_config)
+        if launch_config is not None:
+            backend_requirements(launch_config)
     warnings = evidence_path_warnings(launch_configs)
     source_bindings = bind_sources(cases, manifest.get("source_bindings"))
     manifest = {**manifest, "source_bindings": source_bindings,
                 "source_binding_scope": (manifest.get("source_binding_scope", "legacy_recovery_current_sources_only")
                                          if recovery else "queue_start_and_each_launch")}
+
+    def chain_record(index):
+        if index not in plan:
+            return {}
+        member = plan[index]
+        return {"chain": dict(case_id=member["case_id"], depends_on=member["depends_on"],
+                              inherit_artifact=member["inherit_artifact"],
+                              status=WAITING if member["depends_on"] is not None else "root")}
     entries = (recovery["entries"] if recovery else [{"case": case, "status": "not_started",
         "logical_task_id": logical_id(case["run_dir"]), "attempt_number": 1,
-        "root_run_dir": case["run_dir"], "retry_status": "not_needed"} for case in cases])
+        "root_run_dir": case["run_dir"], "retry_status": "not_needed",
+        **({"root_grasp_memory_dir": case["grasp_memory_dir"]} if isolation else {}), **chain_record(index)}
+        for index, case in enumerate(cases)])
     paths = [output.resolve()]
     for entry in entries:
         if recovery and "auriga_config" in manifest:
@@ -765,12 +912,38 @@ def run_queue(manifest, output, wait_timeout_s=None, *, recovery=None):
         if "retry_experiment_settings" in entry:
             experiment_environment(entry["retry_experiment_settings"])
         paths.append(Path(entry["case"]["run_dir"]).resolve())
-        for number in range(entry["attempt_number"] + 1, policy["max_retries"] + 2):
+        # Opaque retry directories are drawn fresh when a retry is scheduled (attempt_dir); only suffixed ones exist
+        # in advance.
+        for number in range(entry["attempt_number"] + 1, policy["max_retries"] + 2) if naming is None else ():
             path = Path(retry_run_dir(entry["root_run_dir"], number))
             if path.exists() or path.is_symlink(): raise ValueError("retry run_dir already exists: " + str(path))
             paths.append(path.resolve())
+        if isolation:
+            # Fresh per attempt: this attempt's memory may only be absent or empty, later attempts' must be absent.
+            fresh_memory_state(entry["case"]["grasp_memory_dir"])
+            paths.append(Path(entry["case"]["grasp_memory_dir"]).resolve())
+            for number in range(entry["attempt_number"] + 1, policy["max_retries"] + 2) if naming is None else ():
+                path = Path(retry_run_dir(entry["root_grasp_memory_dir"], number))
+                if path.exists() or path.is_symlink():
+                    raise ValueError("retry grasp_memory_dir already exists: " + str(path))
+                paths.append(path.resolve())
     if any(a == b or a in b.parents or b in a.parents for index, a in enumerate(paths) for b in paths[index + 1:]):
-        raise ValueError("Queue output and case run directories must be distinct and non-nested")
+        raise ValueError("Queue output, case run and memory directories must be distinct and non-nested"
+                         if isolation else "Queue output and case run directories must be distinct and non-nested")
+    # A sandboxed case needs a host that can isolate it: check once before any GPU or case, failing closed with the
+    # host fix (sandbox_preflight.SandboxPreflightError) instead of failing every case at its start.
+    sandbox_preflight_reports = []
+    sandboxed = [launch_config for launch_config in launch_configs
+                 if launch_config is not None and launch_config.features.sandbox_enabled]
+    if sandboxed:
+        from .sandbox_preflight import queue_hidden_paths, sandbox_preflight
+        hidden = queue_hidden_paths([entry["case"] for entry in entries], output, sandboxed)
+        checked = {}
+        for launch_config in sandboxed:
+            key = (launch_config.features.sandbox_bwrap, launch_config.features.sandbox_package_egress)
+            if key not in checked:
+                checked[key] = sandbox_preflight(launch_config, hidden_paths=hidden)
+        sandbox_preflight_reports = list(checked.values())
     output.mkdir(parents=True, exist_ok=False)
     config_path = output.resolve() / "effective_config.json" if config is not None else None
     if config_path is not None:
@@ -799,6 +972,22 @@ def run_queue(manifest, output, wait_timeout_s=None, *, recovery=None):
                   "priority": ["two_consecutive_zero_utilization", "lower_current_utilization", "more_free_memory"],
                   "allow_busy_gpu_with_free_memory": True, "gpu_lock_dir": str(GPU_LOCK_DIR),
                   "reservation_scope": "same-user cooperating queues; external jobs may share the GPU"}
+    if max_cases_per_gpu is not None:
+        scheduling["max_cases_per_gpu"] = max_cases_per_gpu
+    if isolation:
+        scheduling["grasp_memory_isolation"] = isolation
+    if naming:
+        scheduling["case_naming"] = naming
+    if rule:
+        scheduling["relaunch_rule"] = rule
+    if sandbox_preflight_reports:
+        scheduling["sandbox_preflight"] = sandbox_preflight_reports
+    # Chains: a successor waits for its predecessor (ready_at infinity until released); case_id -> successor index.
+    successor_of = {member["depends_on"]: index for index, member in plan.items() if member["depends_on"] is not None}
+    if plan:
+        scheduling["chains"] = dict(members=len(plan), roots=sum(member["depends_on"] is None for member in plan.values()),
+                                    external_predecessors=sorted(external or {}), order="manifest_order",
+                                    admission="after_predecessor_exit_with_confirmed_cleanup_and_artifact")
     (output / "config.json").write_text(json.dumps({"manifest": manifest, "wait_timeout_s": wait_timeout_s,
         **scheduling, "python": sys.executable, "recovery": recovery}, indent=2) + "\n")
     stop = threading.Event()
@@ -810,6 +999,9 @@ def run_queue(manifest, output, wait_timeout_s=None, *, recovery=None):
     pending = list(range(len(cases)))
     ready_at = {index: time.monotonic() + max(0, entry.get("retry_not_before", 0) - time.time())
                 for index, entry in enumerate(entries)}
+    for index, member in plan.items():
+        if member["depends_on"] is not None:
+            ready_at[index] = math.inf
 
     def save_state():
         state["logical_tasks"] = logical_tasks(state["prior_attempts"] + state["cases"])
@@ -859,6 +1051,47 @@ def run_queue(manifest, output, wait_timeout_s=None, *, recovery=None):
     def next_ready():
         return next((item for item in pending if ready_at[item] <= time.monotonic()), None)
 
+    def break_chain(index, reason, broken_at):
+        """Case ``index`` cannot start from its predecessor: it and every later member of its chain are not started."""
+        current = index
+        while current is not None:
+            entry = state["cases"][current]
+            if current in pending:
+                pending.remove(current)
+            entry.update(status="not_started", not_started_reason="chain_broken")
+            entry["chain"].update(status=BROKEN, broken_reason=reason, broken_at=broken_at)
+            record("chain_broken", case_index=current, case_id=entry["chain"]["case_id"], reason=reason,
+                   broken_at=broken_at)
+            current = successor_of.get(entry["chain"]["case_id"])
+
+    def release_chain(case_id, source, attempt=None):
+        """The predecessor ``case_id`` finished: release its waiting successor with the artifact of ``source`` (the run
+        directory of its last launched attempt; ``attempt`` that attempt's queue entry, None for an external one), or
+        break the chain. A predecessor attempt whose relaunch is scheduled releases nothing: its relaunch will."""
+        index = successor_of.get(case_id)
+        if index is None or state["cases"][index]["chain"]["status"] != WAITING:
+            return
+        if attempt is not None and attempt.get("retry_status") == "scheduled":
+            return
+        chain = state["cases"][index]["chain"]
+        try:
+            if attempt is not None and not cleanup_confirmed(attempt):
+                raise ChainBreak("predecessor_cleanup_unconfirmed")
+            if attempt is None and source.get("cleanup_confirmed") is not True:
+                raise ChainBreak("predecessor_cleanup_unconfirmed")
+            artifact = resolve_artifact(source["run_dir"], chain["inherit_artifact"])
+        except ChainBreak as error:
+            break_chain(index, error.reason, case_id)
+            return
+        inherited = dict(artifact, case_id=case_id, run_dir=source["run_dir"],
+                         attempt_number=(attempt or source).get("attempt_number", 1),
+                         **({} if attempt is not None else {"source_queue": source.get("source_queue")}))
+        state["cases"][index]["inherited_artifact"] = inherited
+        chain["status"] = RELEASED
+        ready_at[index] = time.monotonic()
+        record("chain_released", case_index=index, case_id=chain["case_id"], predecessor=case_id,
+               sha256=artifact["sha256"])
+
     def retry_after_finish(index):
         entry = state["cases"][index]
         evidence = entry.get("oom_evidence")
@@ -866,16 +1099,25 @@ def run_queue(manifest, output, wait_timeout_s=None, *, recovery=None):
             entry["retry_status"] = "not_needed"
             return
         entry["oom_evidence"] = evidence
+        steps = native_steps_executed(entry.get("summary"))
         if not cleanup_confirmed(entry):
             entry["retry_status"] = "blocked_cleanup"
         elif stop.is_set() or state["status"] != "running":
             entry["retry_status"] = "cancelled"
+        elif rule == PRE_START_ONLY and steps != 0:
+            # The attempt may have seen how the episode was going; it counts as launched (no relaunch).
+            entry["retry_status"] = "refused_after_native_steps"
         elif entry["attempt_number"] > policy["max_retries"]:
             entry["retry_status"] = "exhausted"
         else:
             delay = retry_delay(policy, entry["attempt_number"])
             number = entry["attempt_number"] + 1
-            retry_case = {**entry["case"], "run_dir": retry_run_dir(entry["root_run_dir"], number)}
+            taken = [item["case"][key] for item in state["cases"] for key in ("run_dir", "grasp_memory_dir")
+                     if isinstance(item["case"].get(key), str)]
+            retry_case = {**entry["case"], "run_dir": attempt_dir(entry["root_run_dir"], number, naming, taken)}
+            if isolation:
+                retry_case["grasp_memory_dir"] = attempt_dir(entry["root_grasp_memory_dir"], number, naming,
+                                                             taken + [retry_case["run_dir"]])
             retry_index = len(cases)
             due = time.time() + delay
             entry.update(retry_status="scheduled", retry_delay_s=delay, retry_not_before=due,
@@ -884,7 +1126,11 @@ def run_queue(manifest, output, wait_timeout_s=None, *, recovery=None):
             state["cases"].append({"case": retry_case, "status": "not_started", "retry_status": "pending",
                 "logical_task_id": entry["logical_task_id"], "attempt_number": number,
                 "root_run_dir": entry["root_run_dir"], "previous_attempt_run_dir": entry["case"]["run_dir"],
-                "retry_delay_s": delay, "retry_not_before": due})
+                "retry_delay_s": delay, "retry_not_before": due,
+                **({"root_grasp_memory_dir": entry["root_grasp_memory_dir"]} if isolation else {}),
+                # A relaunched chain member starts from the same inherited artifact (the same scene).
+                **({"chain": dict(entry["chain"])} if "chain" in entry else {}),
+                **({"inherited_artifact": entry["inherited_artifact"]} if "inherited_artifact" in entry else {})})
             if "retry_command_template" in entry:
                 state["cases"][-1]["retry_command_template"] = entry["retry_command_template"]
             state["cases"][-1]["retry_experiment_settings"] = entry.get("retry_experiment_settings", entry.get("experiment_settings"))
@@ -892,7 +1138,8 @@ def run_queue(manifest, output, wait_timeout_s=None, *, recovery=None):
             ready_at[retry_index] = time.monotonic() + delay
         record("oom_retry_decision", case_index=index, logical_task_id=entry["logical_task_id"],
                attempt_number=entry["attempt_number"], retry_status=entry["retry_status"], evidence=evidence,
-               delay_s=entry.get("retry_delay_s"), not_before=entry.get("retry_not_before"))
+               delay_s=entry.get("retry_delay_s"), not_before=entry.get("retry_not_before"),
+               **({"relaunch_rule": rule, "native_steps_executed": steps} if rule else {}))
 
     def finish(index):
         process, lock = active[index]
@@ -903,7 +1150,7 @@ def run_queue(manifest, output, wait_timeout_s=None, *, recovery=None):
             entry["effective_summary"] = load_effective_summary(Path(entry["case"]["run_dir"]), summary=entry["summary"])
         except (OSError, ValueError) as error: entry.update(summary=None, summary_error=str(error))
         summary = entry["summary"] or {}
-        entry["oom_evidence"] = oom_evidence(entry)
+        entry["oom_evidence"] = oom_evidence(entry, failures)
         robot = (summary.get("cleanup") or {}).get("robot") or {}
         report = entry.setdefault("queue_cleanup", {})
         report.update(gateway_exit_confirmed=True, worker_exit_confirmed=robot.get("process_exit_confirmed"))
@@ -937,6 +1184,8 @@ def run_queue(manifest, output, wait_timeout_s=None, *, recovery=None):
         entry.update(status="stop_unconfirmed" if uncertain else "exited", returncode=process.returncode)
         lock.close()  # A quarantine survives this close; native child leases still retain their fd.
         retry_after_finish(index)
+        if "chain" in entry:
+            release_chain(entry["chain"]["case_id"], {"run_dir": entry["case"]["run_dir"]}, entry)
         record("case_stop_unconfirmed" if uncertain else "case_exited", case_index=index,
                returncode=entry["returncode"], summary=entry["summary"])
 
@@ -946,6 +1195,9 @@ def run_queue(manifest, output, wait_timeout_s=None, *, recovery=None):
         record("queue_started")
         for warning in warnings:
             record("queue_warning", warning=warning)
+        # A continuation's predecessors ran in an earlier queue: their successors are released (or broken) at once.
+        for case_id, source in sorted((external or {}).items()):
+            release_chain(case_id, source)
         while pending or active:
             completed_count = 0
             for running, (process, _) in list(active.items()):
@@ -992,7 +1244,8 @@ def run_queue(manifest, output, wait_timeout_s=None, *, recovery=None):
                         ranked = ranked_gpus(current, latest, memory_mib + headroom_mib)
                         lock, gpu = None, None
                         for candidate in ranked:
-                            lock, admission = reserve_gpu(candidate, memory_mib, headroom_mib, baseline=current)
+                            lock, admission = reserve_gpu(candidate, memory_mib, headroom_mib, baseline=current,
+                                                          max_cases_per_gpu=max_cases_per_gpu)
                             if lock is not None:
                                 gpu = admission["gpu"]
                                 break
@@ -1004,8 +1257,36 @@ def run_queue(manifest, output, wait_timeout_s=None, *, recovery=None):
                             lock.close()
                             break
                         case, entry = cases[index], state["cases"][index]
+                        memory_state = None
+                        if isolation:
+                            # Re-checked at launch: no earlier writer may have touched this attempt's memory. A used
+                            # directory fails this attempt only; it stays in the fixed denominator, not started.
+                            try:
+                                memory_state = fresh_memory_state(case["grasp_memory_dir"])
+                            except ValueError as error:
+                                lock.close()
+                                entry.update(status="not_started", not_started_reason="grasp_memory_dir_not_fresh",
+                                             memory_check={"grasp_memory_dir": case["grasp_memory_dir"],
+                                                           "error": str(error)})
+                                record("case_not_started", case_index=index, reason="grasp_memory_dir_not_fresh",
+                                       error=str(error))
+                                pending.remove(index)
+                                if "chain" in entry and entry["chain"]["case_id"] in successor_of:
+                                    successor = successor_of[entry["chain"]["case_id"]]
+                                    if state["cases"][successor]["chain"]["status"] == WAITING:
+                                        break_chain(successor, "predecessor_not_started", entry["chain"]["case_id"])
+                                continue
+                        if entry.get("chain", {}).get("status") == RELEASED:
+                            # Hashed again at launch: the successor starts only from the artifact it was released with.
+                            try:
+                                verify_inherited(entry.get("inherited_artifact"))
+                            except ChainBreak as error:
+                                lock.close()
+                                break_chain(index, error.reason, entry["chain"]["depends_on"])
+                                continue
                         try:
-                            args = command(case, gpu["index"], config=config, config_path=config_path)
+                            args = command(case, gpu["index"], config=config, config_path=config_path,
+                                           inherited=entry.get("inherited_artifact"))
                             if "retry_command_template" in entry:
                                 args = recovered_command(entry, gpu["index"])
                             environment, settings = (experiment_environment(entry["retry_experiment_settings"])
@@ -1025,6 +1306,9 @@ def run_queue(manifest, output, wait_timeout_s=None, *, recovery=None):
                                          experiment_settings=settings)
                             record("case_starting", case_index=index, command=args, cwd=case["cwd"], gpu=gpu, admission=admission)
                             entry["source_sha256"] = verify_source(case["cwd"], source_bindings[str(Path(case["cwd"]).resolve())])
+                            if isolation:
+                                entry["memory_check"] = {"grasp_memory_dir": case["grasp_memory_dir"],
+                                                         "state": memory_state}
                             with (output / f"case-{index:03d}.log").open("x") as log:
                                 process = subprocess.Popen(args, cwd=case["cwd"], stdout=log, stderr=subprocess.STDOUT,
                                                            start_new_session=True, pass_fds=lock.filenos(),
@@ -1068,7 +1352,9 @@ def run_queue(manifest, output, wait_timeout_s=None, *, recovery=None):
             for running, (process, _) in list(active.items()):
                 tracker = GatewayCleanup(process)
                 entry = state["cases"][running]
-                grace = (SHUTDOWN_GRACE_S if (Path(entry["case"]["run_dir"]) / "manifest.json").is_file()
+                started = (Path(entry["case"]["run_dir"]) / "manifest.json").is_file()
+                # A started sequential trial steps its hold action to the horizon after the stop (trial_finish_grace_s).
+                grace = (SHUTDOWN_GRACE_S + trial_finish_grace_s(entry, backend_environment) if started
                          else STARTUP_SHUTDOWN_GRACE_S)
                 cleanup[running] = (tracker, time.monotonic() + grace)
                 entry["queue_cleanup"] = {"grace_s": grace, "forced_termination": None,
@@ -1147,6 +1433,8 @@ def main():
     parser.add_argument("manifest", type=Path, nargs="?")
     parser.add_argument("--config", type=Path, help="Unified Auriga JSON configuration")
     parser.add_argument("--recover-oom-from", type=Path, help="New queue containing only safe OOM retries from a terminal queue")
+    parser.add_argument("--continue-from", type=Path,
+                        help="New queue running the never-launched cases of a terminal queue, continuing its chains")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--set-max-parallel", type=int, help="Update a running queue's concurrency without starting cases")
     parser.add_argument("--wait-timeout-s", type=float)
@@ -1156,7 +1444,7 @@ def main():
     parser.add_argument("--wake-enabled", action=argparse.BooleanOptionalAction, default=None)
     args = parser.parse_args()
     if args.set_max_parallel is not None:
-        if any(getattr(args, key) is not None for key in ("manifest", "config", "recover_oom_from",
+        if any(getattr(args, key) is not None for key in ("manifest", "config", "recover_oom_from", "continue_from",
                 "wait_timeout_s", "wake_thread", "wake_codex", "wake_remote", "wake_enabled")):
             parser.error("--set-max-parallel accepts only --output; no launch or configuration options")
         try:
@@ -1168,10 +1456,19 @@ def main():
         return 0
     if args.recover_oom_from and args.config:
         parser.error("OOM recovery retains its original configuration; --config is not accepted")
+    if args.continue_from and (args.config or args.manifest or args.recover_oom_from):
+        parser.error("--continue-from retains the source queue's manifest and configuration; no manifest, --config "
+                     "or --recover-oom-from")
     if args.recover_oom_from:
         if args.manifest: parser.error("manifest and --recover-oom-from are mutually exclusive")
         manifest, recovery = recover_oom(args.recover_oom_from)
         config = Config.from_dict(current_manifest(manifest).get("auriga_config", {}))
+    elif args.continue_from:
+        try:
+            manifest, _ = continuation_manifest(args.continue_from)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+        config = queue_config(manifest)
     else:
         if not args.manifest: parser.error("manifest or --recover-oom-from is required")
         manifest = json.loads(args.manifest.read_text())

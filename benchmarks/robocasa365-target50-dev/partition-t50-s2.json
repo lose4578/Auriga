@@ -1,0 +1,63 @@
+{
+  "group_id": "robocasa365-target50-dev",
+  "partition_id": "t50-s2",
+  "blocks": [
+    {
+      "tasks": [
+        "ArrangeBreadBasket",
+        "ArrangeTea",
+        "BreadSelection",
+        "CategorizeCondiments",
+        "CloseBlenderLid",
+        "CloseFridge",
+        "CloseToasterOvenDoor",
+        "CoffeeSetupMug",
+        "CuttingToolSelection",
+        "DeliverStraw",
+        "GarnishPancake",
+        "GatherTableware",
+        "GetToastedBread",
+        "HeatKebabSandwich",
+        "KettleBoiling",
+        "LoadDishwasher",
+        "MakeIceLemonade",
+        "NavigateKitchen",
+        "OpenCabinet",
+        "OpenDrawer",
+        "OpenStandMixerHead",
+        "PackIdenticalLunches",
+        "PanTransfer",
+        "PickPlaceCounterToCabinet",
+        "PickPlaceCounterToStove",
+        "PickPlaceDrawerToCounter",
+        "PickPlaceSinkToCounter",
+        "PickPlaceToasterToCounter",
+        "PortionHotDogs",
+        "PreSoakPan",
+        "PrepareCoffee",
+        "RecycleBottlesByType",
+        "RinseSinkBasin",
+        "ScrubCuttingBoard",
+        "SearingMeat",
+        "SeparateFreezerRack",
+        "SetUpCuttingStation",
+        "SlideDishwasherRack",
+        "StackBowlsCabinet",
+        "SteamInMicrowave",
+        "StirVegetables",
+        "StoreLeftoversInBowl",
+        "TurnOffStove",
+        "TurnOnElectricKettle",
+        "TurnOnMicrowave",
+        "TurnOnSinkFaucet",
+        "WaffleReheat",
+        "WashFruitColander",
+        "WashLettuce",
+        "WeighIngredients"
+      ],
+      "seeds": [
+        2
+      ]
+    }
+  ]
+}

@@ -1,0 +1,120 @@
+{
+ "rpent_revision": "d903f38175736acfda8f45aa237745e1737fff39",
+ "source": "RLinf/RPent robots/robocasa (Apache-2.0)",
+ "tools": [
+  {
+   "description": "Back-project MULTIPLE pixels to world XYZ points in a single call. Loads the world map once and queries all pixels \u2014 replaces N separate back_project calls. Returns each pixel's world_xyz plus a summary with median_xyz across valid pixels.\n\nUSE THIS for robust object localization: sample 3-8 pixels on the target object and read summary.median_xyz. Maximum 50 pixels per call.",
+   "effect": "read",
+   "inputSchema": {
+    "properties": {
+     "camera": {
+      "description": "Camera to back-project from (default agentview).",
+      "enum": [
+       "agentview",
+       "navview",
+       "wrist"
+      ],
+      "type": "string"
+     },
+     "pixels": {
+      "description": "List of [row, col] pixel coordinates (max 50)",
+      "items": {
+       "items": {
+        "type": "integer"
+       },
+       "maxItems": 2,
+       "minItems": 2,
+       "type": "array"
+      },
+      "maxItems": 50,
+      "minItems": 1,
+      "type": "array"
+     },
+     "resolution": {
+      "description": "Coordinate system for pixels (default low). Use 'low' for the standard 256x256 world map.",
+      "enum": [
+       "high",
+       "low"
+      ],
+      "type": "string"
+     },
+     "step": {
+      "description": "Depth / world-map step to use (default latest).",
+      "type": [
+       "integer",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "pixels"
+    ],
+    "type": "object"
+   },
+   "name": "back_project_batch"
+  },
+  {
+   "description": "Query the world map by Z-range / XY region to find objects at specific heights. Loads the world map once, filters pixels by z_min <= z <= z_max, optionally restricts to x_range / y_range, then clusters contiguous pixels into objects.\n\nTYPICAL USES:\n- z_min=0.85, z_max=0.95 -> countertop-height objects\n- z_min=0.0, z_max=0.12, camera='navview' -> walkable floor\n- z_min=0.85, z_max=0.95, x_range=[0,2], y_range=[-3,-1] -> counter objects in a specific quadrant",
+   "effect": "read",
+   "inputSchema": {
+    "properties": {
+     "camera": {
+      "description": "Camera world map to query (default agentview).",
+      "enum": [
+       "agentview",
+       "navview",
+       "wrist"
+      ],
+      "type": "string"
+     },
+     "min_cluster_size": {
+      "description": "Minimum pixels per cluster to report (default 10).",
+      "type": "integer"
+     },
+     "resolution": {
+      "description": "World map resolution (default low).",
+      "enum": [
+       "high",
+       "low"
+      ],
+      "type": "string"
+     },
+     "x_range": {
+      "description": "Optional X range [min, max] in meters; null = no filter.",
+      "items": {
+       "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "y_range": {
+      "description": "Optional Y range [min, max] in meters; null = no filter.",
+      "items": {
+       "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "z_max": {
+      "description": "Maximum Z in meters (default 0.95 for counter height).",
+      "type": "number"
+     },
+     "z_min": {
+      "description": "Minimum Z in meters (default 0.85 for counter height).",
+      "type": "number"
+     }
+    },
+    "type": "object"
+   },
+   "name": "query_world_map"
+  }
+ ]
+}

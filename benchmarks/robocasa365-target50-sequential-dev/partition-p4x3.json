@@ -1,0 +1,19 @@
+{
+  "group_id": "robocasa365-target50-sequential-dev",
+  "partition_id": "p4x3",
+  "blocks": [
+    {
+      "tasks": [
+        "CloseFridge",
+        "PreSoakPan",
+        "RinseSinkBasin",
+        "TurnOnSinkFaucet"
+      ],
+      "trials": [
+        0,
+        1,
+        2
+      ]
+    }
+  ]
+}

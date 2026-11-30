@@ -335,7 +335,7 @@ class ErrorTest(unittest.TestCase):
             self.assertNotIn(word, text.lower())
 
     def test_claude_code_denials_relay_errors_and_failed_payload(self):
-        for kind in ("thread_cancelled", "transport_blocked", "budget", "client_retry_runaway"):
+        for kind in ("thread_cancelled", "transport_blocked", "budget", "client_retry_runaway", "episode_closed"):
             with self.subTest(kind=kind):
                 reply = WIRE.denial(kind)
                 self.assertEqual(reply.status, 403)
@@ -345,7 +345,7 @@ class ErrorTest(unittest.TestCase):
                 self.assertEqual(body["error"]["type"], "permission_error")
                 self.assertTrue(body["error"]["message"].startswith("auriga_"))
                 self.assert_neutral(reply.body)
-        self.assertEqual(len({WIRE.denial(kind).body for kind in am.DENIAL_MESSAGES}), 4)
+        self.assertEqual(len({WIRE.denial(kind).body for kind in am.DENIAL_MESSAGES}), 5)
         with self.assertRaises(KeyError):
             WIRE.denial("unknown")
         evidence = dict(http_status=503, classification="retryable", code="abc123", detail="logical-call-9")

@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "group_id": "robocasa365-target50-dev",
+  "checked_on": "2026-11-22",
+  "cases_file": "cases.csv",
+  "cases_sha256": "f4462655537cf1ac0235e59eb2c9fb2321e9056548d71ccee4b5750952ee54f0",
+  "cases_per_method": 2500,
+  "tasks": [
+    "ArrangeBreadBasket",
+    "ArrangeTea",
+    "BreadSelection",
+    "CategorizeCondiments",
+    "CloseBlenderLid",
+    "CloseFridge",
+    "CloseToasterOvenDoor",
+    "CoffeeSetupMug",
+    "CuttingToolSelection",
+    "DeliverStraw",
+    "GarnishPancake",
+    "GatherTableware",
+    "GetToastedBread",
+    "HeatKebabSandwich",
+    "KettleBoiling",
+    "LoadDishwasher",
+    "MakeIceLemonade",
+    "NavigateKitchen",
+    "OpenCabinet",
+    "OpenDrawer",
+    "OpenStandMixerHead",
+    "PackIdenticalLunches",
+    "PanTransfer",
+    "PickPlaceCounterToCabinet",
+    "PickPlaceCounterToStove",
+    "PickPlaceDrawerToCounter",
+    "PickPlaceSinkToCounter",
+    "PickPlaceToasterToCounter",
+    "PortionHotDogs",
+    "PreSoakPan",
+    "PrepareCoffee",
+    "RecycleBottlesByType",
+    "RinseSinkBasin",
+    "ScrubCuttingBoard",
+    "SearingMeat",
+    "SeparateFreezerRack",
+    "SetUpCuttingStation",
+    "SlideDishwasherRack",
+    "StackBowlsCabinet",
+    "SteamInMicrowave",
+    "StirVegetables",
+    "StoreLeftoversInBowl",
+    "TurnOffStove",
+    "TurnOnElectricKettle",
+    "TurnOnMicrowave",
+    "TurnOnSinkFaucet",
+    "WaffleReheat",
+    "WashFruitColander",
+    "WashLettuce",
+    "WeighIngredients"
+  ],
+  "episodes_per_task": 50,
+  "sources": {
+    "repository": "https://github.com/StellarEdge-AI/Auriga-Robocasa",
+    "commit": "e3313d6871cc5ea618f7d02004a615ad2667cc57",
+    "files": {
+      "benchmarks/target50-2500.json": "a741a49b22ab834989226ffb06d384cf818dfe40efe2f686163663dfff24ea62"
+    },
+    "derivation": "derive_cases.py: every released cell in released order, case_id <task>__<split>__g<seed>__l<layout_id>; no outcome-based filtering"
+  },
+  "reference_protocol": {
+    "benchmark": "RoboCasa365 Target50 development protocol (v1 Auriga RoboCasa release)",
+    "robot": "panda-omron",
+    "split": "target",
+    "seed_range": [
+      1,
+      50
+    ],
+    "layout_id": 0,
+    "categories": {
+      "atomic": 18,
+      "composite_seen": 16,
+      "composite_unseen": 16
+    },
+    "seed_semantics": {
+      "seed": "RoboCasa environment seed of one fresh episode; case identity eval_seed",
+      "split": "RoboCasa dataset split; case identity variant",
+      "layout_id": "always 0: one process runs one seed of one task",
+      "seed_range": "inclusive first and last released seed"
+    },
+    "selection": "All 50 Target50 tasks x seeds 1..50 on the target split (2500 cells). Partitions select development subsets by task and seed blocks; t340 is the 2026-11-18 baseline panel (atomic seeds 1-10, composite seeds 1-5).",
+    "official_protocol_difference": "Not the official RoboCasa365 leaderboard protocol (openpi examples/robocasa: split=pretrain, seed=7, 50 sequential resets per task, official horizon). Development results must not be reported as leaderboard results."
+  },
+  "reporting": {
+    "success_rate_denominator": 2500,
+    "per_task_denominator": 50,
+    "partition_denominator": "len(protocol_cases) in the generated partition manifest",
+    "attempts": "first attempt only: a retry after a declared infrastructure failure never replaces the first attempt's outcome",
+    "category_weights": {
+      "atomic": 18,
+      "composite_seen": 16,
+      "composite_unseen": 16
+    },
+    "weighted_score": "(18 * atomic + 16 * composite_seen + 16 * composite_unseen) / 50 over category means of per-task fixed-denominator success rates",
+    "missing_score": "retain null; unscored and missing cells stay in every denominator and count as non-successes; report scored coverage separately",
+    "report": "scripts/robocasa_report.py"
+  },
+  "auriga_adapter": {
+    "case_adapter": "robocasa",
+    "comparison_scope": "development_target_split_seed_panel",
+    "required_config": {
+      "backend.environment": "robocasa",
+      "robocasa.split": "target"
+    },
+    "grasp_memory_isolation": "fresh_per_attempt",
+    "applied_fields": [
+      "task",
+      "split",
+      "seed",
+      "layout_id"
+    ],
+    "case_identity": {
+      "variant": "split",
+      "eval_seed": "seed",
+      "layout_id": "layout_id"
+    },
+    "known_differences": [
+      "Development target-split panel; the official leaderboard uses split=pretrain, seed 7 and 50 sequential resets per task.",
+      "Each case is a fresh worker process for one (task, split, seed); the official runner resets one environment repeatedly.",
+      "Model, effort, observation, tool and legacy settings come from the evaluated Auriga config (for example configs/robocasa-v1-parity.json).",
+      "RoboCasa can draw a different scene for the same seed on repeated runs; confirm scene identity before treating a pair as the same scene."
+    ],
+    "method_settings": {
+      "model": "use the evaluated Auriga configuration",
+      "reasoning_effort": "use the evaluated Auriga configuration; do not override"
+    }
+  }
+}

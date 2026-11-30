@@ -213,3 +213,74 @@ class OperationMemoryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EpisodeMemoryTextTests(unittest.TestCase):
+    """Under a compliance profile the run's memory is the episode's own: no operation_memory text the actor reads (the
+    tool definition, the help reply, a scope error, a shared record) offers cross-task or cross-episode memory, and the
+    behaviour and every stated bound are unchanged."""
+
+    WORDS = ("cross-task", "original task", "across tasks", "across episodes")
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.identity = dict(run_id="run", episode_id="ep", env_instance_id="env", env_generation=1)
+        self.store, self.shared = (Store(Path(temp.name) / name, self.identity) for name in ("task", "memory"))
+        self.addCleanup(self.store.close)
+        self.addCleanup(self.shared.close)
+        self.store.save("observation", "after", dict(self.identity, observation_id="after", sim_step=1,
+                                                     step_domain="adapter_control_step"))
+        self.store.save("action_request", "move", dict(self.identity, action_id="move", type="EEAction",
+                                                       based_on_observation_id="after"))
+        self.store.save("action_receipt", "move", dict(status="completed", result_observation_id="after"))
+
+    def texts(self, episode_scope):
+        memory = OperationMemory(self.store, self.shared, episode_scope=episode_scope)
+        replies = [memory.call({"kind": "help"})]
+        record = memory.call(dict(kind="record", scope="shared", operation="grasp", summary="Close slowly.",
+                                  conditions="Thin handle.", action_ids=["move"], observation_ids=["after"]))
+        replies += [record, memory.call(dict(kind="query", scope="shared"))]
+        try:
+            memory.call(dict(kind="query", scope="global"))
+        except ToolInputError as error:
+            replies.append(error_payload(error))
+        return repr(replies)
+
+    def test_the_episode_scope_offers_no_memory_beyond_the_episode(self):
+        from auriga.cortex.context.operation_memory import EPISODE_MEMORY_DESCRIPTION, MEMORY_DESCRIPTION
+        from auriga.runtime.tools.definitions import public_definitions
+        shared, episode = self.texts(False), self.texts(True)
+        self.assertIn("cross-task", shared)
+        for word in self.WORDS:
+            self.assertNotIn(word, episode)
+        self.assertIn("general lessons of this episode", episode)
+        definitions = {flag: next(tool for tool in public_definitions(episode_memory=flag)
+                                  if tool["name"] == "operation_memory") for flag in (False, True)}
+        self.assertEqual(definitions[False]["description"].split(" Input guide")[0].split(" Examples")[0],
+                         MEMORY_DESCRIPTION)                                  # the default text is unchanged
+        text = repr(definitions[True])
+        for word in self.WORDS:
+            self.assertNotIn(word, text)
+        self.assertIn("Both scopes are empty when the episode starts", EPISODE_MEMORY_DESCRIPTION)
+        # Every bound the shared text states, the episode text states as well.
+        for bound in ("up to 80 characters", "up to 200 characters", "1..30, default 5", "up to 800 characters",
+                      "up to 400 characters", "1..12 unique recorded IDs", "at most 200 characters"):
+            self.assertIn(bound, EPISODE_MEMORY_DESCRIPTION)
+
+    def test_the_developer_instructions_follow_the_memory_scope(self):
+        from auriga.cortex.context import robocasa_guidance
+        from auriga.cortex.context.actor_instructions import (EPISODE_MEMORY_INSTRUCTIONS,
+                                                              OPERATION_MEMORY_INSTRUCTIONS, instructions)
+        for execution in (None, robocasa_guidance.EXECUTION_INSTRUCTIONS):
+            options = {} if execution is None else dict(execution=execution, task=robocasa_guidance.TASK_INSTRUCTIONS)
+            with self.subTest(robocasa=execution is not None):
+                shared = instructions("contract", None, **options)
+                episode = instructions("contract", None, episode_memory=True, **options)
+                self.assertIn(OPERATION_MEMORY_INSTRUCTIONS, shared)
+                self.assertEqual(episode, shared.replace(OPERATION_MEMORY_INSTRUCTIONS, EPISODE_MEMORY_INSTRUCTIONS))
+                for word in self.WORDS:
+                    self.assertNotIn(word, episode)
+                # A disabled operation_memory tool still drops the section.
+                self.assertNotIn("operation_memory", instructions("contract", None, operation_memory=False,
+                                                                  episode_memory=True, **options).split("## Programs")[-1])

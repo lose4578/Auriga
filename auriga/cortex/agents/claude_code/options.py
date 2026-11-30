@@ -272,12 +272,14 @@ class SandboxPlan:
         reach, normally the model relay and the MCP endpoint; reachable inside at the same ``127.0.0.1:<port>``.
         ``read_paths``: ``[(host_path, sandbox_path)]`` read-only mounts, normally the actor-source snapshot at
         ``HARNESS_SOURCE_MOUNT``. ``packages``: True = the sandbox's PyPI index proxy, pip bootstrap and ``rg``
-        (the only network the agent has, as for Codex).
+        (the only network the agent has, as for Codex). ``bwrap``: absolute path of the bubblewrap executable
+        (``features.sandbox_bwrap``); None = ``bwrap`` from PATH, then os.defpath.
     """
     ipc: Path
     ports: tuple
     read_paths: tuple = ()
     packages: bool = True
+    bwrap: str | None = None
 
 
 def sandbox_ipc_dir(root):
@@ -510,7 +512,7 @@ def build_launch(run_dir, *, model, effort, thread_id, instructions, relay_base_
             executables=[(runtime.executable, runtime.executable)],
             env={key: value for key, value in env.items() if key not in SANDBOX_OWNED_ENV},
             ports=sandbox.ports, packages=sandbox.packages,
-            read_paths=[(instructions_file, instructions_file), *sandbox.read_paths])
+            read_paths=[(instructions_file, instructions_file), *sandbox.read_paths], bwrap=sandbox.bwrap)
         try:
             command_prefix, _overrides = prepared_sandbox.prepare()
             launcher = write_sandbox_launcher(dirs["private"] / "claude-launcher.sh", command_prefix,

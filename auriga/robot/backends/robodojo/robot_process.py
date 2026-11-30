@@ -1,7 +1,10 @@
-"""Own one RoboDojo JSONL worker, cancellation channel, and exit evidence.
+"""Own one simulator JSONL worker, cancellation channel, and exit evidence.
 
-This module has no action compiler, task configuration, or Isaac imports.
+This module has no action compiler, task configuration, or Isaac imports. The
+process owner is shared by every Auriga-owned worker backend (RoboDojo,
+RoboCasa); each backend declares the native failures it can recognize.
 """
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
@@ -10,6 +13,7 @@ import select
 import subprocess
 import threading
 import time
+from typing import Callable, Optional
 import uuid
 
 from .worker_protocol import WIRE_PREFIX
@@ -31,14 +35,83 @@ def native_gpu_oom_signature(text):
     return None
 
 
-def gpu_oom_reply(message):
-    """A planner/torch OOM is caught by the worker and returned as an error or receipt reason."""
+def reply_matches(message, pattern):
+    """Match an exception-shaped worker error or receipt reason; quoted message text is never evidence."""
     reply = message.get("result")
     reason = reply.get("reason") if isinstance(reply, dict) else None
-    return any(isinstance(text, str) and GPU_OOM_REPLY.match(text) for text in (message.get("error"), reason))
+    return any(isinstance(text, str) and pattern.match(text) for text in (message.get("error"), reason))
+
+
+def _gpu_oom_evidence(text):
+    # Queue evidence: the fixed failure text anywhere in a summary field, or a native allocation signature.
+    return "robot_gpu_out_of_memory:" if "robot_gpu_out_of_memory:" in text else native_gpu_oom_signature(text)
+
+
+@dataclass(frozen=True)
+class NativeFailure:
+    """A native failure a backend declares retryable infrastructure: the episode ends unscored, never as an
+    actor result, and the evaluation queue may start a fresh episode.
+
+    ``failure`` is the fixed text published as ``RobotProcess.failure`` and ``summary.infrastructure_error``;
+    it starts with ``prefix`` and never quotes simulator logs or asset paths. ``log_signature(line)`` names the
+    evidence one native log line carries (or None); ``reply`` matches an exception-shaped worker error or
+    receipt reason. ``evidence(text)`` recognizes the failure in a summary field or log line for retry
+    evidence; by default that is the fixed prefix at the start of the text or the log signature.
+    """
+
+    prefix: str
+    failure: str
+    log_signature: Callable[[str], Optional[str]]
+    reply: re.Pattern
+    evidence_signature: Optional[Callable[[str], Optional[str]]] = None
+
+    @property
+    def reason(self):
+        """Stop reason of the turn supervisor (the prefix without its colon)."""
+        return self.prefix[:-1] if self.prefix.endswith(":") else self.prefix
+
+    def reply_matches(self, message):
+        return reply_matches(message, self.reply)
+
+    def evidence(self, text):
+        if self.evidence_signature is not None:
+            return self.evidence_signature(text)
+        return self.prefix if text.startswith(self.prefix) else self.log_signature(text)
+
+
+GPU_OOM = NativeFailure("robot_gpu_out_of_memory:", GPU_OOM_FAILURE, native_gpu_oom_signature, GPU_OOM_REPLY,
+                        _gpu_oom_evidence)
+
+
+class NativeEpisodeEnded(RuntimeError):
+    """A worker's refusal of a request because its episode already ended at the native terminal, raised by a backend
+    that recognises the refusal with the ended terminal (``episode_terminal``) it recorded privately. The Harness
+    processes that terminal as if it had arrived with a receipt (the reply that carried it may have been lost). The
+    message is the worker's refusal reply unchanged; it names the episode end only when the worker's does."""
+
+    def __init__(self, episode_terminal, message):
+        super().__init__(message)
+        self.episode_terminal = dict(episode_terminal)
+
+
+def declared_native_failure(failure, declared=(GPU_OOM,)):
+    """The declared retryable failure whose fixed text ``failure`` is, or None (other failures are not retryable)."""
+    if not isinstance(failure, str):
+        return None
+    if not isinstance(declared, (tuple, list)):
+        declared = (GPU_OOM,)
+    return next((item for item in declared if isinstance(item, NativeFailure) and failure.startswith(item.prefix)),
+                None)
 
 
 class RobotProcess:
+    # Retryable native infrastructure failures recognized in the worker log tail and in worker replies.
+    # Backends extend the tuple with their own signatures (RoboCasa: offscreen render corruption).
+    native_failures = (GPU_OOM,)
+    # The actor gets the published Harness source (/harness), which documents these ARX/RoboDojo tools
+    # (factory.actor_harness_source).
+    actor_harness_source = True
+
     def __init__(self, run_dir):
         self.run_dir = Path(run_dir).resolve()
         self.process = None
@@ -125,7 +198,13 @@ class RobotProcess:
                 entry[0].set()
         if owns_generation():
             self._check_native_failure()
-            self._fail(f"robot worker disconnected (exit={process.poll()}); inspect {self.run_dir / 'robot-worker.log'}")
+            self._fail(self.disconnect_failure(process.poll()))
+
+    def disconnect_failure(self, exit_code):
+        """The failure of a worker whose output ended (``exit_code``: its exit status, None while it still runs).
+        Every pending and later request raises it, so it reaches the actor as the reason of an unknown receipt or as a
+        tool error; a backend may replace the text (RoboCasa under its compliance profile)."""
+        return f"robot worker disconnected (exit={exit_code}); inspect {self.run_dir / 'robot-worker.log'}"
 
     def _fail(self, reason):
         with self.lock:
@@ -146,10 +225,11 @@ class RobotProcess:
         except OSError:
             return  # Keep the IPC error/deadline if diagnostics are unavailable.
         for line in lines:
-            if native_gpu_oom_signature(line):
-                # Never publish simulator log text or asset paths.
-                self._fail(GPU_OOM_FAILURE)
-                return
+            for failure in self.native_failures:
+                if failure.log_signature(line):
+                    # Never publish simulator log text or asset paths.
+                    self._fail(failure.failure)
+                    return
 
     def _send(self, message, deadline):
         data = memoryview((json.dumps(message, allow_nan=False) + "\n").encode())
@@ -204,14 +284,20 @@ class RobotProcess:
                             pass
                     raise TimeoutError("robot status unknown: worker response deadline; do not replay action")
             self._check_native_failure()
-            if gpu_oom_reply(result):
-                self._fail(GPU_OOM_FAILURE)
-            if "error" in result or (self.failure or "").startswith("robot_gpu_out_of_memory"):
+            for failure in self.native_failures:
+                if failure.reply_matches(result):
+                    self._fail(failure.failure)
+                    break
+            if "error" in result or self.native_failure() is not None:
                 raise RuntimeError(self.failure or result["error"])
             return result["result"]
         finally:
             with self.lock:
                 self.pending.pop(request_id, None)
+
+    def native_failure(self):
+        """The declared retryable native failure recorded in ``failure``, or None."""
+        return declared_native_failure(self.failure, self.native_failures)
 
     def close(self):
         if self.process is None:
@@ -231,6 +317,9 @@ class RobotProcess:
         def close_progress(value):
             if value.get("phase") == "environment_closed":
                 report["environment_close_completed"] = True
+            elif value.get("phase") == "environment_close_failed":
+                # The worker still acknowledges and exits; the native close raised (its log holds the trace).
+                report["environment_close_error"] = str(value.get("error_type") or "unknown")[:120]
             elif value.get("phase") == "application_close_started":
                 report["application_close_started"] = True
                 report["application_fast_shutdown"] = value.get("fast_shutdown")
@@ -245,8 +334,8 @@ class RobotProcess:
                 report["native_close_acknowledged"] = result.get("closed") is True
                 if not report["native_close_acknowledged"]:
                     raise RuntimeError("native_close_acknowledgement_missing")
-                report.update(environment_close_completed=True, application_close_started=True,
-                              application_close_completed=True)
+                report.update(environment_close_completed="environment_close_error" not in report,
+                              application_close_started=True, application_close_completed=True)
             self.process.wait(timeout=30)
         except (RuntimeError, TimeoutError, subprocess.TimeoutExpired, OSError) as error:
             report["errors"].append(f"{type(error).__name__}: {error}")

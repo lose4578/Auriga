@@ -129,7 +129,8 @@ class ResponsesClient:
         if not base_url and provider_name != "openai":
             raise ValueError("reference_selected_provider_base_url_unavailable:" + str(provider_name))
         key_name = provider.get("env_key")
-        token = (os.environ.get(key_name) if key_name else None) or provider.get("experimental_bearer_token")
+        from ...core import credential_environment  # sealed under robocoliseum.submission_host_guard
+        token = (credential_environment.get(key_name) if key_name else None) or provider.get("experimental_bearer_token")
         if not token:
             auth = json.loads((home / "auth.json").read_text()) if (home / "auth.json").exists() else {}
             token = auth.get("OPENAI_API_KEY")

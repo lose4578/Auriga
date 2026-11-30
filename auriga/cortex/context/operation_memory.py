@@ -30,6 +30,23 @@ MEMORY_DESCRIPTION = (
     "object success. Before reusing shared lessons, inspect current observations and "
     "re-localize; never reuse source scene coordinates blindly. request={kind:'help'} shows the fields."
 )
+# The same contract for a run whose memory is the episode's own (the compliance profile: a fresh grasp-memory
+# directory per attempt): the 'shared' scope holds general lessons of this episode, and nothing is kept for another.
+CROSS_TASK_SCOPES = "Choose scope='task' for this task or 'shared' for cross-task lessons; queries keep the scopes separate. "
+EPISODE_SCOPES = ("Choose scope='task' for task records or 'shared' for general lessons with their conditions; queries "
+                  "keep the scopes separate. Both scopes are empty when the episode starts and nothing in them is kept "
+                  "for another episode. ")
+CROSS_TASK_REUSE = "Before reusing shared lessons, inspect current observations and re-localize; never reuse source scene coordinates blindly. "
+EPISODE_REUSE = "Before reusing a lesson, inspect current observations and re-localize; never reuse recorded coordinates blindly. "
+EPISODE_MEMORY_DESCRIPTION = MEMORY_DESCRIPTION.replace(CROSS_TASK_SCOPES, EPISODE_SCOPES).replace(CROSS_TASK_REUSE,
+                                                                                                    EPISODE_REUSE)
+assert CROSS_TASK_SCOPES in MEMORY_DESCRIPTION and CROSS_TASK_REUSE in MEMORY_DESCRIPTION
+# The request field of the operation_memory tool, for a run with shared and with episode memory.
+REQUEST_DESCRIPTION = ("Required operation-memory request. kind selects help/query/record; scope selects current-task or "
+                       "shared experience. Read the operation_memory description for kind-specific fields and evidence "
+                       "requirements.")
+EPISODE_REQUEST_DESCRIPTION = REQUEST_DESCRIPTION.replace("scope selects current-task or shared experience",
+                                                          "scope selects task records or general lessons of this episode")
 
 
 def _text(value, field, limit):
@@ -65,9 +82,13 @@ def _ids(value, field):
 
 
 class OperationMemory:
-    def __init__(self, store, shared_store=None):
+    """``episode_scope``: the run's memory is the episode's own (the compliance profile), so the texts it returns
+    describe the 'shared' scope as general lessons of this episode, never as cross-task experience."""
+
+    def __init__(self, store, shared_store=None, episode_scope=False):
         self.store = store
         self.shared_store = shared_store if shared_store is not store else None
+        self.episode_scope = bool(episode_scope)
 
     def _identity(self, value, kind, field_path):
         if any(value.get(key) != self.store.identity.get(key) for key in IDENTITY):
@@ -85,7 +106,9 @@ class OperationMemory:
                     suggestion="Shared experience storage is unavailable for this run. Use scope='task' for current-task notes; shared reuse requires a configured shared store.")
             return self.shared_store
         raise ToolInputError("invalid_operation_memory_scope", field_path="/request/scope", actual=scope,
-            suggestion="Choose scope='task' for this task or scope='shared' for cross-task experience; scopes are queried separately.")
+            suggestion=("Choose scope='task' for task records or scope='shared' for general lessons of this episode; "
+                        "scopes are queried separately." if self.episode_scope else
+                        "Choose scope='task' for this task or scope='shared' for cross-task experience; scopes are queried separately."))
 
     def _history(self, kind, identifier, field_path):
         try:
@@ -95,8 +118,7 @@ class OperationMemory:
                 field_path=field_path, actual=identifier,
                 suggestion="No " + kind + " is recorded for this ID. Use history_list_actions and its existing observation IDs; preview plan IDs are not executed action IDs.") from None
 
-    @staticmethod
-    def _public(record):
+    def _public(self, record):
         # Integrity and full source identities remain in the stored record. The
         # actor needs functional source IDs and facts, not a provenance dump.
         result = {key: deepcopy(record[key]) for key in
@@ -106,7 +128,9 @@ class OperationMemory:
         result["source"] = {key: record["identity"][key] for key in ("run_id", "episode_id")}
         result["observation_ids"] = [item["observation_id"] for item in record["evidence"]["observations"]]
         if record["scope"] == "shared":
-            result["reuse"] = "Check conditions in current observations and re-localize; source IDs belong to the original task and are not current motion targets."
+            result["reuse"] = ("Check conditions in current observations and re-localize; recorded IDs are earlier "
+                               "evidence of this episode, not current motion targets." if self.episode_scope else
+                               "Check conditions in current observations and re-localize; source IDs belong to the original task and are not current motion targets.")
         return result
 
     def _evidence(self, action_ids, observation_ids):
@@ -170,7 +194,9 @@ class OperationMemory:
 
     def call(self, request, correlation=None):
         if request == {"kind": "help"}:
-            return dict(scopes=dict(task="current environment task only", shared="cross-task lessons; revalidate before reuse"),
+            shared = ("general lessons of this episode with their conditions; empty when it started; revalidate before "
+                      "reuse" if self.episode_scope else "cross-task lessons; revalidate before reuse")
+            return dict(scopes=dict(task="current environment task only", shared=shared),
                 shared_available=self.shared_store is not None,
                 query=dict(kind="query", scope="task", operation="optional action category", query="optional search words", limit=5),
                 record=dict(kind="record", scope="task", operation="retreat",

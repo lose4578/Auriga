@@ -201,18 +201,17 @@ def seccomp():
 def program_isolation():
     """Bounded actor programs with the sandbox on (``ProgramRunner`` + ``auriga/runtime/programs/isolation.py``).
 
-    Checks what the launcher and ``program_runtime(sandbox_enabled=True)`` need from the host: Landlock ABI >= 4
-    (the runner always passes ``tcp_ports=[]``, which needs network rules), working seccomp filters, ``ldd`` and
-    an ``ldconfig`` that resolves ``libseccomp.so.2`` (the production ``system_library_path`` lookup that
-    publishes the library into the program's read set). macOS: missing. Linux >= 6.7 (Landlock ABI 4) with
-    libseccomp: available. Timeout: 20 s seccomp child + 10 s ``ldconfig -p``.
+    Checks what the launcher and ``program_runtime(sandbox_enabled=True)`` need from the host: Landlock ABI >= 1
+    (the runner passes an empty TCP allowlist with socket denial; below ABI 4 the launcher drops the allowlist and
+    seccomp alone denies TCP, ``isolation.program_network_isolation``), working seccomp filters, ``ldd`` and an
+    ``ldconfig`` that resolves ``libseccomp.so.2`` (the production ``system_library_path`` lookup that publishes the
+    library into the program's read set). macOS: missing. Linux >= 5.13 with Landlock and libseccomp: available.
+    Timeout: 20 s seccomp child + 10 s ``ldconfig -p``.
     """
     for dependency in (landlock(), seccomp(), linux_runtime_tools()):
         if not dependency:
             return Capability("program_isolation", False, f"{dependency.name}: {dependency.detail}")
     abi = landlock_abi()
-    if abi < 4:
-        return Capability("program_isolation", False, f"Landlock ABI {abi} < 4 (program TCP rules need ABI 4)")
     from auriga.cortex.session.system_runtime import system_library_path
     try:
         library = system_library_path("libseccomp.so.2")

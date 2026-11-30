@@ -96,6 +96,8 @@ class BenchmarkTerminalPolicyCheck(unittest.IsolatedAsyncioTestCase):
         entry = fixture.runner.entries[job['job_id']]
         workbench.control_responses = {}
         workbench.starting = False
+        # Workbench.stop prunes storage.progress_frames retention; the fixture harness has none, so this is a no-op.
+        workbench.flush_frame_retention = lambda timeout=0: Workbench.flush_frame_retention(workbench, timeout)
         workbench.harness.request_stop = Mock(side_effect=lambda: setattr(workbench.harness, 'accepting', False))
         workbench.session.interrupt = Mock(side_effect=lambda: setattr(workbench.session, 'state', 'interrupted'))
         self.assertTrue(workbench.has_active_programs())
@@ -107,6 +109,76 @@ class BenchmarkTerminalPolicyCheck(unittest.IsolatedAsyncioTestCase):
         final = fixture.runner.status(job['job_id'])
         self.assertEqual(final['status'], 'cancelled')
         self.assertTrue(final['stop_confirmed'])
+
+    async def test_continuation_text_is_the_run_policy_of_the_assembly_owner(self):
+        from auriga.apps.evaluation.episode import NEUTRAL_CONTINUATION, ContinuationPolicy, continuation_policy
+        neutral, legacy = ContinuationPolicy(NEUTRAL_CONTINUATION), ContinuationPolicy(BENCHMARK_CONTINUATION, True)
+        # No owner policy (fakes, older owners) and a malformed one keep the historical text; the backend's declared
+        # environment selects nothing by itself.
+        cases = ((None, BENCHMARK_CONTINUATION), ("text", BENCHMARK_CONTINUATION),
+                 (neutral, NEUTRAL_CONTINUATION), (legacy, BENCHMARK_CONTINUATION))
+        for chosen, expected in cases:
+            with self.subTest(chosen=chosen):
+                workbench = self.workbench()
+                workbench.harness.capabilities = {"environment": "robocasa"}
+                if chosen is not None:
+                    workbench.continuation_policy = chosen
+                self.assertEqual(continuation_policy(workbench).text, expected)
+                prompts = []
+                def continue_turn(prompt):
+                    prompts.append(prompt)
+                    workbench.harness.episode_done.set()
+                workbench.session.run_turn = Mock(side_effect=continue_turn)
+                self.assertFalse(await wait_benchmark(workbench, asyncio.Event()))
+                self.assertEqual(prompts, [expected])
+        # The neutral text asserts nothing about task state.
+        self.assertNotIn("完成", NEUTRAL_CONTINUATION)
+        for text, unbudgeted in (("", False), (" ", False), (None, True), ("x", "yes"), (1, False)):
+            with self.subTest(text=text, unbudgeted=unbudgeted), self.assertRaisesRegex(ValueError, "invalid_continuation_policy"):
+                ContinuationPolicy(text, unbudgeted)
+        for arguments in (dict(text="x", unbudgeted_recovery=True, neutral_recovery=True),
+                          dict(text=None, neutral_recovery=True), dict(text="x", neutral_recovery="yes")):
+            with self.subTest(**arguments), self.assertRaisesRegex(ValueError, "invalid_continuation_policy"):
+                ContinuationPolicy(**arguments)
+        # None: no continuation turn (an actor turn end ends the episode).
+        self.assertIsNone(ContinuationPolicy(None).text)
+
+    async def test_without_a_continuation_an_actor_turn_end_ends_the_episode_as_a_task_limit(self):
+        from auriga.apps.evaluation.episode import ACTOR_FINISHED_REASON, ContinuationPolicy
+        workbench = self.workbench()
+        workbench.continuation_policy = ContinuationPolicy(None)
+        workbench.session.run_turn = Mock(side_effect=AssertionError("no continuation turn may be sent"))
+        workbench.harness.native_action_count = 12
+        self.assertFalse(await wait_benchmark(workbench, asyncio.Event()))
+        workbench.session.run_turn.assert_not_called()
+        self.assertEqual(workbench.harness.wait_stop_reason, ACTOR_FINISHED_REASON)
+        (kind, payload, correlation), _ = workbench.store.event.call_args
+        self.assertEqual((kind, payload["turn_id"], payload["native_action_count"]),
+                         ("benchmark.actor_finished", "first-turn", 12))
+        # A native terminal that already ended the episode keeps precedence over the actor turn end.
+        ended = self.workbench()
+        ended.continuation_policy = ContinuationPolicy(None)
+        ended.harness.episode_done.set()
+        self.assertFalse(await wait_benchmark(ended, asyncio.Event()))
+        self.assertEqual(ended.harness.wait_stop_reason, "native_episode_ended")
+        ended.store.event.assert_not_called()
+        # The stop scores as a confirmed failure with the native process evidence, never as interrupted.
+        result = classify_episode_result(dict(benchmark=True, termination_reason=ACTOR_FINISHED_REASON,
+            native_episode=dict(ended=False, native_action_count=12, native_step_limit=None), valid_episode=True,
+            task_success=False, normalized_score=0.0, cleanup_status="completed", infrastructure_error=None,
+            runtime_protocol="robocasa-native-v1"), "stopped")
+        self.assertEqual((result["primary_outcome"], result["task_success"], result["failure_reason"]["code"],
+                          result["failure_reason"]["authority"]),
+                         ("scored_failure", False, ACTOR_FINISHED_REASON, "harness"))
+
+    def test_runtime_protocol_is_the_backend_declared_value_with_robodojo_default(self):
+        from auriga.apps.evaluation.episode import runtime_protocol
+        for capabilities, expected in ((None, "robodojo-native-v1"), ({}, "robodojo-native-v1"),
+                                       ({"runtime_protocol": "robocasa-native-v1"}, "robocasa-native-v1"),
+                                       ({"runtime_protocol": ""}, "robodojo-native-v1"), ([], "robodojo-native-v1")):
+            with self.subTest(capabilities=capabilities):
+                self.assertEqual(runtime_protocol(SimpleNamespace(capabilities=capabilities)), expected)
+        self.assertEqual(runtime_protocol(SimpleNamespace()), "robodojo-native-v1")
 
     async def test_early_final_continues_same_episode_until_official_success_or_failure(self):
         for success in (False, True):
@@ -315,6 +387,36 @@ class BenchmarkTerminalPolicyCheck(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as directory:
             evidence = oom_evidence({"summary": result, "case": {"run_dir": directory}})
         self.assertEqual(evidence["signature"], "robot_gpu_out_of_memory:")
+
+    async def test_declared_render_corruption_stops_turn_as_unscored_retryable_infrastructure(self):
+        from auriga.apps.evaluation.retry import oom_evidence
+        from auriga.robot.backends.factory import retryable_native_failures
+        from auriga.robot.backends.robocasa.backend import RENDER_CORRUPTED, RENDER_CORRUPTED_FAILURE, RobotBackend
+        from auriga.runtime.supervision import robot_native_failure
+        w = self.workbench()
+        w.session.turn_done.clear()
+        w.harness.robot = SimpleNamespace(failure=RENDER_CORRUPTED_FAILURE, native_failures=RobotBackend.native_failures)
+        self.assertIs(robot_native_failure(w.harness), RENDER_CORRUPTED)
+        self.assertFalse(await wait_turn(w.session, asyncio.Event(), harness=w.harness))
+        self.assertEqual(w.harness.wait_stop_reason, "robot_render_corrupted")
+        # Only the backend's fixed failure text counts; a wrapped or quoted mention is not a declared stop.
+        for failure in (None, "worker disconnected", "RuntimeError: robot_render_corrupted: x", "robot_render_corrupted"):
+            with self.subTest(failure=failure):
+                w.harness.robot.failure = failure
+                self.assertIsNone(robot_native_failure(w.harness))
+        # A robot whose backend does not declare the failure never stops on it.
+        w.harness.robot = SimpleNamespace(failure=RENDER_CORRUPTED_FAILURE)
+        self.assertIsNone(robot_native_failure(w.harness))
+        result = classify_episode_result(dict(benchmark=True, termination_reason="robot_render_corrupted",
+            infrastructure_error=RENDER_CORRUPTED_FAILURE, cleanup_status="completed", valid_episode=True,
+            task_success=False, normalized_score=0, native_episode={"ended": False}), "unknown")
+        self.assertEqual(result["primary_outcome"], "unscored_infrastructure")
+        self.assertIsNone(result["normalized_score"])
+        with tempfile.TemporaryDirectory() as directory:
+            entry = {"summary": result, "case": {"run_dir": directory}}
+            self.assertEqual(oom_evidence(entry, retryable_native_failures("robocasa"))["signature"],
+                             "robot_render_corrupted:")
+            self.assertIsNone(oom_evidence(entry))
 
     def test_transport_recovery_gate_requires_settled_paused_world(self):
         w = self.workbench()

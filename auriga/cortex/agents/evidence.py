@@ -6,12 +6,13 @@ constructor keywords and the ``review_evidence`` method of ``CodexEvidenceAgent`
 ``VisualReviewer`` and ``self_briefing.generate`` use either without change; like the Codex helper it does not
 validate the answer against the schema (the consumers do).
 
-Because the request goes through the relay it inherits, without code here: the shared 180-call budget (charged only
-for a delivered usable completion), ``source`` / ``caller_request_id`` attribution in every ``model.*`` event,
-bounded retries, cooldown recovery behind the transport-recovery gate, the blocked-transport gate, no request
-deadline, the activity and model-wait clocks, host-side credentials and the egress re-scrub of what the provider
-sees. The private ``X-Auriga-Thread`` header names the helper's thread (``evidence-<request_id>``, registered with
-the helper's source); it is never forwarded upstream.
+Because the request goes through the relay it inherits, without code here: the shared episode completion budget
+(``model.max_completed_responses``, charged only for a delivered usable completion), ``source`` /
+``caller_request_id`` attribution in every ``model.*`` event, bounded retries, cooldown recovery behind the
+transport-recovery gate, the blocked-transport gate, no request deadline, the activity and model-wait clocks,
+host-side credentials and the egress re-scrub of what the provider sees. The private ``X-Auriga-Thread`` header
+names the helper's thread (``evidence-<request_id>``, registered with the helper's source); it is never forwarded
+upstream.
 
 Bindings (design §9.4): ``upstream="actor"`` sends the request on the actor's own wire, URL and credentials (the
 unprefixed relay routes); any other name is a binding added with ``ModelRequestProxy.add_upstream`` and served under

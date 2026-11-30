@@ -24,6 +24,7 @@ from openai_codex.client import CodexClient, CodexConfig
 from openai_codex.errors import JsonRpcError
 from jsonschema import validate as validate_json
 
+from ...core.config import DEFAULT_MAX_COMPLETED_RESPONSES, model_aliases
 from ...core.contracts import canonical, digest, new_id, utc_now
 from .usage import RelayUsageTotal, account_usage, add_served_model, responses_counters
 from .model_proxy import ModelRequestProxy, DEFAULT_MAX_RETRIES, RETRY_POLICY
@@ -32,7 +33,8 @@ from ...core.presentation.image_reuse import IMAGE_REUSE_POLICY
 from ...core.storage.images import store_image_settings
 from .pidfd import pidfd_open, pidfd_send_signal
 from .actor_source import snapshot_actor_source
-from .agent_sandbox import ACTOR_ISOLATION  # shared by every sandboxed backend (design R4.4)
+from .agent_sandbox import ACTOR_ISOLATION, actor_isolation  # shared by every sandboxed backend (design R4.4)
+from ...robot.backends.factory import actor_harness_source, model_budget_frozen_before_requests, model_relay_options
 from ..context.task_planning import decision_reminder_text
 from ..agents.dispatch import OrderedBarrier, is_parallel_call
 from ..agents.base import AgentCapabilities, AgentSession, model_effort_choices
@@ -77,6 +79,24 @@ def _native_dynamic_tools(tools):
     return eager
 
 
+def _deferred_namespace_wire(native_tools):
+    """Responses form of the deferred-tool namespace in presented ``_native_dynamic_tools`` output, or None
+    without deferred tools.
+
+    Mirrors how the pinned Codex serialises a discovered dynamic tool (``strict=False``,
+    ``defer_loading=True``, ``inputSchema`` as ``parameters``); used only by the
+    ``model.compaction_tool_namespaces`` repair.
+    """
+    for entry in native_tools:
+        if entry.get("type") == "namespace" and entry.get("name") == DYNAMIC_TOOL_NAMESPACE:
+            return dict(type="namespace", name=entry["name"], description=entry["description"],
+                        tools=[dict(type="function", name=tool["name"], description=tool.get("description", ""),
+                                    strict=False, defer_loading=True,
+                                    parameters=deepcopy(tool.get("inputSchema", {})))
+                               for tool in entry["tools"]])
+    return None
+
+
 def _toml_value(value):
     """Encode native extension tables without changing their keys or values."""
     if isinstance(value, dict):
@@ -116,16 +136,18 @@ def _model_provider(config, source):
 
 def _upstream_auth(provider, source):
     """Credentials stay in the host relay, never in the actor's home or env."""
+    from ...core import credential_environment  # sealed variables under robocoliseum.submission_host_guard
     path = source / "auth.json"
     auth = json.loads(path.read_text()) if path.exists() else {}
     headers = dict(provider.get("http_headers") or {})
     for header, key in (provider.get("env_http_headers") or {}).items():
-        if key in os.environ:
-            headers[header] = os.environ[key]
+        value = credential_environment.get(key)
+        if value is not None:
+            headers[header] = value
     if any(key.lower() not in {"authorization", "chatgpt-account-id"} for key in headers):
         raise ValueError("sandbox_provider_requires_supported_auth_headers")
     key = provider.get("env_key")
-    token = os.environ.get(key) if key else provider.get("experimental_bearer_token")
+    token = credential_environment.get(key) if key else provider.get("experimental_bearer_token")
     if provider.get("requires_openai_auth"):
         if _chatgpt_login(source):
             tokens = auth.get("tokens") or {}
@@ -133,11 +155,32 @@ def _upstream_auth(provider, source):
             if tokens.get("account_id"):
                 headers["ChatGPT-Account-Id"] = tokens["account_id"]
         else:
-            token = auth.get("OPENAI_API_KEY") or os.environ.get("OPENAI_API_KEY")
+            token = auth.get("OPENAI_API_KEY") or credential_environment.get("OPENAI_API_KEY")
     if token:
         headers = {key: value for key, value in headers.items() if key.lower() != "authorization"}
         headers["Authorization"] = "Bearer " + token
     return headers
+
+
+def _route_failover(model, name, effort):
+    """model.route_failover: the alternates' base URLs and auth headers from the environment (the sealed set under
+    the host guard). A missing or invalid variable refuses the start; values are never written anywhere."""
+    from ...core import credential_environment
+    from urllib.parse import urlsplit
+    settings = model.route_failover
+    routes = []
+    for route in settings.parsed():
+        url = (credential_environment.get(route["endpoint_env"]) or "").rstrip("/")
+        parsed = urlsplit(url)
+        key = credential_environment.get(route["api_key_env"])
+        if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError("route_failover_endpoint_missing:" + route["name"])
+        if not key:
+            raise ValueError("route_failover_api_key_missing:" + route["name"])
+        routes.append(dict(name=route["name"], url=url, headers={"Authorization": "Bearer " + key}))
+    return dict(routes=routes, failures=settings.failures, primary_name=settings.primary, start=settings.start_route,
+                probe_interval_s=settings.primary_probe_interval_s, retry_delay_cap_s=settings.retry_delay_cap_s,
+                model=name, effort=effort)
 
 
 def normalize_token_usage(value):
@@ -268,7 +311,18 @@ class CodexSession(AgentSession):
         from ...core.config import Config
         self.config = config if config is not None else Config.load()
         self.sandbox_enabled = self.config.features.sandbox_enabled
-        self.isolation = ACTOR_ISOLATION if self.sandbox_enabled else "disabled"
+        self.isolation = actor_isolation(self.config.features)
+        # The sandbox's bubblewrap (features.sandbox_bwrap; None = PATH lookup) and PyPI proxy (sandbox_package_egress).
+        self.sandbox_bwrap = self.config.features.sandbox_bwrap
+        self.package_egress = self.config.features.sandbox_package_egress
+        # Whether the environment's backend publishes the Harness source to the actor (/harness in the sandbox).
+        self.harness_source = actor_harness_source(self.config.backend.environment)
+        # How the environment's backend runs its model relay (factory.model_relay_options): RoboColiseum declares one
+        # POST per counted attempt with private transport diagnostics, and the pinned status retry verdict.
+        self.relay_options = model_relay_options(self.config.backend.environment)
+        # Whether _prepare records the model-request ledger before the first request although the budget is finite
+        # (factory.model_budget_frozen_before_requests; RoboColiseum).
+        self.budget_frozen_before_requests = model_budget_frozen_before_requests(self.config.backend.environment)
         self.root = Path(run_dir).resolve()
         self.store, self.tool_handler = store, tool_handler
         self.task_planning = task_planning
@@ -317,6 +371,8 @@ class CodexSession(AgentSession):
         self.item_revisions = {}
         self.response_schemas = deepcopy(NATIVE_RESPONSE_SCHEMAS)
         self.deferred_tools = frozenset()
+        # Responses form of the registered deferred namespace (model.compaction_tool_namespaces only).
+        self.deferred_tool_namespace = None
         features = self.config.features
         self.lean_projection = getattr(features, "lean_projection", False)
         self.lean_projection_k = getattr(features, "lean_projection_k", 1)
@@ -388,6 +444,44 @@ class CodexSession(AgentSession):
             items.append(message)
         result["input"] = items
         return result
+
+    def _repair_tool_namespaces(self, request):
+        """``model.compaction_tool_namespaces``: define the deferred namespace in a request the provider rejected.
+
+        The relay calls this only after the upstream rejected the unchanged ``/responses`` request with
+        HTTP 400 "Missing namespace for function_call ..." (Codex local auto-compaction keeps tool_search
+        discoveries and namespaced calls but declares no namespace). Request shape alone cannot tell a
+        compaction from a normal turn, so there is no shape gate beyond deferred-tool history. Returns
+        ``(request, receipt)``: the registered namespace appended to ``tools``, ``tool_choice="none"`` so
+        nothing becomes callable through the repair (Codex sends ``"auto"``), and ``namespace="auriga"`` on
+        deferred-tool calls without one; ``receipt`` is None (request unchanged) without a registered
+        namespace, an ``input`` list or deferred-tool history. ``request`` is never mutated.
+        """
+        namespace = self.deferred_tool_namespace
+        items = request.get("input")
+        if namespace is None or not isinstance(items, list):
+            return request, None
+        calls = [index for index, item in enumerate(items) if isinstance(item, dict)
+                 and item.get("type") == "function_call" and item.get("name") in self.deferred_tools]
+        discoveries = sum(1 for item in items if isinstance(item, dict) and item.get("type") == "tool_search_output"
+                          and any(isinstance(tool, dict) and tool.get("type") == "namespace"
+                                  and tool.get("name") == DYNAMIC_TOOL_NAMESPACE for tool in item.get("tools") or []))
+        if not calls and not discoveries:
+            return request, None
+        result = dict(request, tools=[*(request.get("tools") or []), deepcopy(namespace)], input=list(items))
+        previous_tool_choice = result.get("tool_choice")
+        tool_choice_set = previous_tool_choice != "none"
+        if tool_choice_set:
+            result["tool_choice"] = "none"
+        namespaced = 0
+        for index in calls:
+            if not items[index].get("namespace"):
+                result["input"][index] = dict(items[index], namespace=DYNAMIC_TOOL_NAMESPACE)
+                namespaced += 1
+        return result, dict(namespace=DYNAMIC_TOOL_NAMESPACE, namespace_tool_count=len(namespace["tools"]),
+                            deferred_call_count=len(calls), namespaced_call_count=namespaced,
+                            discovery_output_count=discoveries, tool_choice_set=tool_choice_set,
+                            previous_tool_choice=previous_tool_choice)
 
     def _present_model_request(self, request):
         """Project readable Responses history, including resumed/compact input.
@@ -590,6 +684,39 @@ class CodexSession(AgentSession):
         gate = self.transport_recovery_gate
         return "recovery_gate_unavailable" if gate is None else gate()
 
+    def _model_proxy_arguments(self, *, remaining, recovery, on_event, upstream_auth_headers, route_failover,
+                               metrics_path):
+        """Keyword arguments of the run's ``ModelRequestProxy`` after its upstream URL. ``_prepare`` and the offline
+        G2 replay (apps/replay/g2_tool_replay.py replay_prepare) both build the relay from them, so the replayed
+        relay projects, repairs, aliases and counts requests as the live one does.
+
+        remaining: completed responses the relay may still deliver this episode (None: no cap). recovery: the run's
+        frozen ``model.transport_recovery`` policy dict (None: no automatic recovery). on_event: relay event callback
+        that updates the run's ledgers (None: none). upstream_auth_headers: host-side upstream credentials (None:
+        none, offline replay). route_failover: the alternates of ``model.route_failover`` (``_route_failover``; None:
+        only the configured route). metrics_path: private per-attempt metrics JSONL file (None: not written)."""
+        model = self.config.model
+        return dict(upstream_auth_headers=upstream_auth_headers, max_requests=remaining, request_timeout_s=None,
+                    max_retries=DEFAULT_MAX_RETRIES, on_event=on_event,
+                    image_reuse=self.image_settings["reuse_exact_images"],
+                    image_trim=self.image_settings["trim_oversized_requests"],
+                    max_inline_images=self.image_settings["trim_max_inline_images"],
+                    transport_recovery=recovery, recovery_gate=self._transport_recovery_block,
+                    request_context=self._task_decision_context, request_projection=self._present_model_request,
+                    model_aliases=model_aliases(model.request_model_aliases),
+                    http_503_provider_unavailable=model.http_503_provider_unavailable,
+                    request_repair=self._repair_tool_namespaces if model.compaction_tool_namespaces else None,
+                    route_failover=route_failover,
+                    transport_evidence=self.relay_options["transport_evidence"],
+                    pinned_status_retry=self.relay_options["pinned_status_retry"],
+                    on_limit=lambda _event: self.model_limit_reached.set(), metrics_path=metrics_path)
+
+    def _publish_actor_source(self):
+        """Refresh ``private/actor-source``, the Harness source the sandbox mounts at /harness when the backend
+        publishes it: ``actor_source.SOURCE_FILES`` plus the files the environment's backend adds
+        (factory.actor_harness_source_files). Shared with the offline G2 replay; returns the snapshot directory."""
+        return snapshot_actor_source(self.private / "actor-source", self.config.backend.environment)
+
     def _prepare(self, expected_identity=None):
         self._prepare_ipc()
         previous = self.store.read_state("runtime", "codex")
@@ -632,6 +759,8 @@ class CodexSession(AgentSession):
                  # inherited from future edits to the user's Codex config.
                  'model_verbosity = "high"', 'service_tier = "default"',
                  'suppress_unstable_features_warning = true',
+                 *([f'model_auto_compact_token_limit = {self.config.model.auto_compact_token_limit}']
+                   if self.config.model.auto_compact_token_limit is not None else []),
                  # Native dynamic tools keep image parts typed through model input.
                  '[features]', 'code_mode_host = false', 'shell_tool = true', 'unified_exec = true',
                  'browser_use = false', 'browser_use_external = false', 'computer_use = false',
@@ -651,14 +780,28 @@ class CodexSession(AgentSession):
         previous = self.store.read_state("runtime", "model_requests", {})
         if previous and previous.get("counting") != MODEL_COMPLETION_COUNTING:
             raise ValueError("resume_model_budget_semantics_changed: choose a fresh run")
+        limit = self.config.model.max_completed_responses
+        # A resumed episode keeps the budget its ledger was started with; a ledger without a
+        # recorded limit was started under the historical fixed budget. An explicit null is a
+        # frozen unlimited run, not a missing setting.
+        if previous and previous.get("limit", DEFAULT_MAX_COMPLETED_RESPONSES) != limit:
+            raise ValueError("resume_model_budget_limit_changed: choose a fresh run")
         used = previous.get("completed_calls", 0)
         previous_attempts = previous.get("http_attempt_count", 0)
-        if used >= 180:
+        if limit is not None and used >= limit:
             raise ValueError("episode_model_request_limit_exhausted")
         self.model_limit_reached.clear()
         # A resumed run keeps the recovery policy it started with (none if it predates one).
         recovery = ((previous.get("transport_recovery") or {}).get("policy") if previous
                     else self.config.model.transport_recovery.to_dict())
+        if limit is None or self.budget_frozen_before_requests:
+            # Freeze the cap before admitting even the first request. A zero-call restart must not silently gain a
+            # different budget or recovery policy: always without a cap (a missing ledger means the historical fixed
+            # budget), and when the backend declares it (factory.model_budget_frozen_before_requests).
+            self.store.set_state("runtime", "model_requests", dict(previous,
+                completed_calls=used, http_attempt_count=previous_attempts,
+                counting=MODEL_COMPLETION_COUNTING, limit=limit,
+                transport_recovery=previous.get("transport_recovery", dict(policy=recovery))))
         self.store.set_state("runtime", "model_image_policy", dict(
             enabled=self.image_settings["reuse_exact_images"], policy=IMAGE_REUSE_POLICY,
             compaction="unchanged", oversized_trim=self.image_settings["trim_oversized_requests"],
@@ -690,25 +833,25 @@ class CodexSession(AgentSession):
                 self.store.set_state("runtime", "image_context_epoch", event.get("logical_call_id"))
             value = dict(completed_calls=used + self.model_proxy.request_count,
                          http_attempt_count=previous_attempts + self.model_proxy.attempt_count,
-                         counting=MODEL_COMPLETION_COUNTING, limit=180,
+                         counting=MODEL_COMPLETION_COUNTING, limit=limit,
                          timeout_s=None, max_retries=DEFAULT_MAX_RETRIES, retry_policy=RETRY_POLICY,
                          transport_blocked=self.model_proxy.transport_blocked,
                          transport_error=self.model_proxy.blocked_error,
                          transport_recovery=self.model_proxy.transport_recovery_summary,
                          served_models=dict(served_models), last_event=event)
+            failover = getattr(self.model_proxy, "failover", None)
+            if failover is not None:
+                # model.route_failover: the current route, switches and completed attempts per route (names only).
+                value["route_failover"] = failover.record()
             self.store.set_state("runtime", "model_requests", value)
             self.store.event("model." + event["kind"], event, source="private_model_transport")
-        self.model_proxy = ModelRequestProxy(upstream_url,
-            upstream_auth_headers=upstream_auth,
-            max_requests=180-used, request_timeout_s=None, max_retries=DEFAULT_MAX_RETRIES, on_event=request_event,
-            image_reuse=self.image_settings["reuse_exact_images"],
-            image_trim=self.image_settings["trim_oversized_requests"],
-            max_inline_images=self.image_settings["trim_max_inline_images"],
-            transport_recovery=recovery, recovery_gate=self._transport_recovery_block,
-            request_context=self._task_decision_context,
-            request_projection=self._present_model_request,
-            on_limit=lambda _event: self.model_limit_reached.set(),
-            metrics_path=self.private / (new_id("model-requests") + ".jsonl")).start()
+        aliases = model_aliases(self.config.model.request_model_aliases)
+        failover = (_route_failover(self.config.model, aliases.get(self.model, self.model), self.effort)
+                    if self.config.model.route_failover.routes else None)
+        self.model_proxy = ModelRequestProxy(upstream_url, **self._model_proxy_arguments(
+            remaining=None if limit is None else limit - used, recovery=recovery, on_event=request_event,
+            upstream_auth_headers=upstream_auth, route_failover=failover,
+            metrics_path=self.private / (new_id("model-requests") + ".jsonl"))).start()
         if needs_account_control:
             # Native account/read performs workspace discovery independently of
             # model Responses. Keep that read-only control path narrowly routed.
@@ -749,7 +892,7 @@ class CodexSession(AgentSession):
             self.env["CODEX_CA_CERTIFICATE"] = str(self.account_control.ca_path)
         self.account_ca_bytes = self.account_control.ca_path.read_bytes() if (
             self.account_control and self.account_control.ca_path.is_file()) else None
-        source_snapshot = snapshot_actor_source(self.private / "actor-source")
+        source_snapshot = self._publish_actor_source()
         self.command_prefix = []
         if self.sandbox_enabled:
             from .codex_sandbox import CodexSandbox
@@ -757,8 +900,9 @@ class CodexSession(AgentSession):
             if self.account_control:
                 ports.append(urlsplit(self.account_control.base_url).port)
             self.sandbox = CodexSandbox(self.private / "sandbox", self.ipc, self.actor_dir,
-                self.codex_home, executable, ports=ports, packages=True,
-                read_paths=[(source_snapshot, Path("/harness"))])
+                self.codex_home, executable, ports=ports, packages=self.package_egress, ripgrep=True,
+                read_paths=[(source_snapshot, Path("/harness"))] if self.harness_source else [],
+                bwrap=self.sandbox_bwrap)
             self.command_prefix, overrides = self.sandbox.prepare()
             self.env.update(overrides)
         self.command = self.command_prefix + [str(executable), "--no-daemon", "app-server", "--listen", f"unix://{self.socket_path}"]
@@ -791,6 +935,25 @@ class CodexSession(AgentSession):
             except (FileNotFoundError,ProcessLookupError): pass
             finally: os.close(descriptor)
         self.socket_path.unlink(missing_ok=True)
+
+    def _thread_parameters(self, instructions):
+        """thread/start (and thread/resume) parameters except the tool catalogue; the developer instructions carry
+        the lean-projection block when that projection is on."""
+        if getattr(self, "lean_projection", False):
+            from ..context.actor_instructions import LEAN_PROJECTION_BLOCK_INSTRUCTIONS, LEAN_PROJECTION_INSTRUCTIONS
+            instructions = instructions + "\n" + (LEAN_PROJECTION_BLOCK_INSTRUCTIONS if getattr(self, "lean_projection_block", 0)
+                                                  else LEAN_PROJECTION_INSTRUCTIONS)
+        return dict(model=self.model, modelProvider=MODEL_PROXY_PROVIDER, cwd=str(self.actor_dir),
+                    approvalPolicy="never", sandbox="danger-full-access",
+                    developerInstructions=self.presentation.present_text(instructions),
+                    config={"model_reasoning_effort": self.effort}, allowProviderModelFallback=False)
+
+    def thread_start_parameters(self, tools, instructions):
+        """The complete thread/start parameters of a fresh thread with this registry catalogue and these
+        instructions, as ``start`` sends them (also rendered offline by the RoboCasa payload identity gate)."""
+        parameters = self._thread_parameters(instructions)
+        parameters["dynamicTools"] = self._present_model_request(dict(tools=_native_dynamic_tools(tools)))["tools"]
+        return parameters
 
     def start(self, tools, instructions, resume_thread_id=None):
         if self.process and self.process.poll() is None: raise ValueError("session_already_started")
@@ -862,20 +1025,20 @@ class CodexSession(AgentSession):
             route_notifications=False, parallel_safe=self.tool_parallel_safe)
         self.client.start()
         initialized = self.client.initialize()
-        if getattr(self, "lean_projection", False):
-            from ..context.actor_instructions import LEAN_PROJECTION_BLOCK_INSTRUCTIONS, LEAN_PROJECTION_INSTRUCTIONS
-            instructions = instructions + "\n" + (LEAN_PROJECTION_BLOCK_INSTRUCTIONS if getattr(self, "lean_projection_block", 0)
-                                                  else LEAN_PROJECTION_INSTRUCTIONS)
-        parameters = dict(model=self.model, modelProvider=MODEL_PROXY_PROVIDER, cwd=str(self.actor_dir),
-                                                approvalPolicy="never", sandbox="danger-full-access",
-                                                developerInstructions=self.presentation.present_text(instructions),
-                                                config={"model_reasoning_effort": self.effort},
-                                                allowProviderModelFallback=False)
+        repair_namespaces = self.config.model.compaction_tool_namespaces
         if resume_thread_id:
+            parameters = self._thread_parameters(instructions)
             parameters.pop("allowProviderModelFallback")
+            if repair_namespaces:
+                # The resumed thread keeps its registration; present it as thread/start did.
+                self.deferred_tool_namespace = _deferred_namespace_wire(
+                    self._present_model_request(dict(tools=_native_dynamic_tools(tools)))["tools"])
             started = self.client.thread_resume(resume_thread_id, parameters)
         else:
-            parameters["dynamicTools"] = self._present_model_request(dict(tools=_native_dynamic_tools(tools)))["tools"]
+            parameters = self.thread_start_parameters(tools, instructions)
+            if repair_namespaces:
+                # The relay's repair declares exactly the namespace registered here.
+                self.deferred_tool_namespace = _deferred_namespace_wire(parameters["dynamicTools"])
             started = self.client.thread_start(parameters)
         self.thread_id = started.thread.id
         if self.model_proxy is not None:

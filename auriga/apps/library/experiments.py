@@ -300,12 +300,16 @@ class Catalog:
                 summary = normalize_summary(load_effective_summary(path, evidence,
                     summary=read_json(path / "summary.json") or infer_summary(evidence)))
                 status = runtime.get("status") or summary.get("status") or ("imported" if metadata.get("imported_from") else "recorded")
+                if ((summary.get('validation_reconciliation') or {}).get('applied') is True
+                        and summary.get('validation_status') == 'failed'):
+                    status = summary['status']
                 item = {**metadata, "id": identifier, "updated_at": runtime.get("updated_at", metadata["created_at"]),
                         "status": status, "live": False, "writable": False, "read_only": True,
                         "view_url": f"/runs/{identifier}/", "summary": summary,
                         "replay_available": (evidence / "events.sqlite").is_file(), "terminal_available": (evidence / "terminal.bin").is_file()}
                 entry["fingerprint"] = [(name, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-                                        for name in (*REPORT_NAMES, "experiment.json", "runtime.json", "manifest.json", "events.sqlite", "events.sqlite-wal", "terminal.bin")
+                                        for name in (*REPORT_NAMES, "experiment.json", "runtime.json", "manifest.json", "events.sqlite", "events.sqlite-wal", "terminal.bin",
+                                                     "case.json", "policy/manifest.json", "policy/acceptance.json")
                                         if (target := evidence / name).is_file() and not target.is_symlink()
                                         for info in (target.stat(),)]
                 item.update(self._run_times(path, evidence, metadata, runtime, entry["fingerprint"]))

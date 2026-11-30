@@ -151,17 +151,28 @@ def compact_model_value(value):
     return value
 
 
+# The unified ARX robot_action's batch semantics, stated in every capability presentation of a backend that does not
+# declare its own (RobotBackend.stage_execution; the RoboCasa contract declares none, its startup text states them).
+ARX_STAGE_EXECUTION = ("The entire batch is planned before dispatch. Planning failure executes nothing; physical failure "
+                       "can leave partial execution. Independent arm stages overlap; depends_on and observe express "
+                       "synchronization.")
+
+
 class ActorOutput:
-    def __init__(self, store, presentation, payload_profile=None, *, compact=False):
+    def __init__(self, store, presentation, payload_profile=None, *, compact=False,
+                 stage_execution=ARX_STAGE_EXECUTION):
+        """``stage_execution``: the batch-execution sentence every capability presentation carries (the unified ARX
+        robot_action's by default; a backend with its own execution contract declares its own or None)."""
         self.store, self.presentation = store, presentation
         self.payload_profile = payload_profile
         self.compact = compact
+        self.stage_execution = stage_execution
 
     def _project(self, value, projection):
         """Keep actor-only summarization separate from shared metadata cleanup."""
         result = project_metadata(value, projection)
         if projection == "capabilities":
-            return actor_capabilities(result)
+            return actor_capabilities(result, self.stage_execution)
         if projection == "operation_review":
             reference = self.store.put_artifact(canonical(value).encode(),
                 "operation_review_evidence", "application/json")
@@ -237,8 +248,8 @@ class ActorOutput:
         return self.presentation.restore(arguments)
 
 
-def actor_capabilities(value):
-    """Advertise current actor semantics while preserving native limits intact."""
+def actor_capabilities(value, stage_execution=ARX_STAGE_EXECUTION):
+    """Advertise current actor semantics while preserving native limits intact (``stage_execution`` None: none)."""
     retired = {"arm_queue", "motion_cost_preview", "motion_preview", "trajectory_preview",
         "max_waypoints", "dual_arm_progression", "dual_arm_semantics", "waypoint_semantics",
         "waypoint_failure_semantics", "reset", "native_evaluator", "observer_video"}
@@ -248,5 +259,6 @@ def actor_capabilities(value):
         speed.pop("waypoint_speed_scales", None)
         speed["semantics"] = "Each stage chooses its arm and jaw speed; scaled command spacing is not a measured physical speed guarantee."
         speed["gripper"] = "Slow jaws start from measured opening in the initial stage, then prior commanded goals in later compiled stages. Cached execution never rebases the jaw trajectory; invalid measured first steps reject before dispatch."
-    result["stage_execution"] = "The entire batch is planned before dispatch. Planning failure executes nothing; physical failure can leave partial execution. Independent arm stages overlap; depends_on and observe express synchronization."
+    if stage_execution is not None:
+        result["stage_execution"] = stage_execution
     return result

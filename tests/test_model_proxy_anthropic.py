@@ -305,6 +305,21 @@ class AnthropicRelayTest(unittest.TestCase):
                                           "auriga_model_thread_cancelled")
         self.assertEqual(cancel_server.generation_requests(), [])
 
+    def test_closed_admission_refuses_generation_and_auxiliary_requests_as_single_attempts(self):
+        server = self.server()
+        proxy = self.proxy(server, project=True)
+        proxy.register_thread(SESSION, "actor", "req-session")
+        proxy.close_admission("native_episode_ended")
+        self.assert_single_attempt_denial(self.call(proxy, request_body(), bookkeeping=None), "auriga_episode_closed")
+        body = dict(model="m", messages=[dict(role="user", content="x")], tools=[])
+        self.assert_single_attempt_denial(self.call(proxy, body, path="/v1/messages/count_tokens",
+                                                    bookkeeping="model_aux_request"), "auriga_episode_closed")
+        self.assertEqual(server.requests, [])
+        self.assertEqual([event["endpoint"] for event in self.kinds(proxy, "model_request_refused")],
+                         ["/v1/messages", "/v1/messages/count_tokens"])
+        self.assertEqual(self.kinds(proxy, "model_aux_request")[0]["denied"], "episode_closed")
+        self.assertFalse(proxy.transport_blocked)
+
     def test_budget_counts_delivered_generations_only(self):
         limits = []
         server = self.server()

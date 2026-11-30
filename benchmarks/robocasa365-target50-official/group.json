@@ -1,0 +1,172 @@
+{
+  "schema_version": 1,
+  "group_id": "robocasa365-target50-official",
+  "checked_on": "2026-11-22",
+  "cases_file": "cases.csv",
+  "cases_sha256": "6b50a95d29b96aba6a3d3efcb82acefb9c317e210efd95c833b51d67181f2a85",
+  "cases_per_method": 2500,
+  "tasks": [
+    "ArrangeBreadBasket",
+    "ArrangeTea",
+    "BreadSelection",
+    "CategorizeCondiments",
+    "CloseBlenderLid",
+    "CloseFridge",
+    "CloseToasterOvenDoor",
+    "CoffeeSetupMug",
+    "CuttingToolSelection",
+    "DeliverStraw",
+    "GarnishPancake",
+    "GatherTableware",
+    "GetToastedBread",
+    "HeatKebabSandwich",
+    "KettleBoiling",
+    "LoadDishwasher",
+    "MakeIceLemonade",
+    "NavigateKitchen",
+    "OpenCabinet",
+    "OpenDrawer",
+    "OpenStandMixerHead",
+    "PackIdenticalLunches",
+    "PanTransfer",
+    "PickPlaceCounterToCabinet",
+    "PickPlaceCounterToStove",
+    "PickPlaceDrawerToCounter",
+    "PickPlaceSinkToCounter",
+    "PickPlaceToasterToCounter",
+    "PortionHotDogs",
+    "PreSoakPan",
+    "PrepareCoffee",
+    "RecycleBottlesByType",
+    "RinseSinkBasin",
+    "ScrubCuttingBoard",
+    "SearingMeat",
+    "SeparateFreezerRack",
+    "SetUpCuttingStation",
+    "SlideDishwasherRack",
+    "StackBowlsCabinet",
+    "SteamInMicrowave",
+    "StirVegetables",
+    "StoreLeftoversInBowl",
+    "TurnOffStove",
+    "TurnOnElectricKettle",
+    "TurnOnMicrowave",
+    "TurnOnSinkFaucet",
+    "WaffleReheat",
+    "WashFruitColander",
+    "WashLettuce",
+    "WeighIngredients"
+  ],
+  "episodes_per_task": 50,
+  "sources": {
+    "task_list": {
+      "file": "benchmarks/robocasa365-target50-dev/cases.csv",
+      "sha256": "f4462655537cf1ac0235e59eb2c9fb2321e9056548d71ccee4b5750952ee54f0",
+      "use": "the Target50 task names and their categories only"
+    },
+    "official_loop": {
+      "file": "openpi examples/robocasa main.py, the RoboCasa365 evaluation loop of openpi policies",
+      "sha256": "8c4edf073b97db0a7c996a15925802c3ad2a079d71500d74eae4af5620884e4f"
+    },
+    "robocasa": {
+      "package": "robocasa",
+      "version": "1.0.1",
+      "repository": "https://github.com/robocasa/robocasa",
+      "commit": "425684d",
+      "files": {
+        "robocasa/wrappers/gym_wrapper.py": "356d61ca9e4b777ca0515323d38167cb7560b837cb37ea460f16ba01b4cf2d49",
+        "robocasa/utils/env_utils.py": "2543d593897008b104c0fa7bb83c987675b4e583ae519b324de98f99c71a5fcd",
+        "robocasa/models/fixtures/counter.py": "77f992d01aa1ae5f21ed7f170d0aab9c303c32148f4b427651c04912be8ce68a"
+      }
+    },
+    "derivation": "derive_cases.py: every Target50 task x trials 0..49 on split pretrain with seed 7, case_id <task>__pretrain__s7__t<trial>, task-major; no outcome-based filtering"
+  },
+  "reference_protocol": {
+    "benchmark": "RoboCasa365 Target50, the official openpi evaluation loop",
+    "robot": "panda-omron",
+    "split": "pretrain",
+    "seed": 7,
+    "trials_per_task": 50,
+    "trial_protocol": "official_sequential",
+    "categories": {
+      "atomic": 18,
+      "composite_seen": 16,
+      "composite_unseen": 16
+    },
+    "loop": "np.random.seed(seed) once; per task: horizon = get_task_horizon(task); env = gym.make('robocasa/<task>', split=split, seed=seed) (the gym wrapper's constructor makes reset #0); 50 trials: env.reset(), then env.step until the first success (info['success'] = env._check_success() after every step) or horizon steps",
+    "horizon": "get_task_horizon(task) of the RoboCasa 1.0.1 dataset registry (auriga/robot/backends/robocasa/horizons.json); a success at the last step counts",
+    "success": "the first env._check_success() that holds after an env.step ends the trial as a success",
+    "attempts": "first launch only",
+    "trial_semantics": {
+      "trial": "trial k of a task is the official loop's env.reset() #k+1; case identity trial_index",
+      "split": "RoboCasa dataset split; case identity variant",
+      "seed": "the gym.make seed and the numpy seed; case identity eval_seed",
+      "layout_id": "always 0: the scene of a trial is fixed by task, split, seed and the steps of the trials before it"
+    },
+    "numpy_seed_scope": "per_task: each task's chain starts from np.random.seed(7), as a one-task invocation of the official loop (it seeds once per process for a whole task set)",
+    "known_differences": [
+      "Each trial is its own worker process: it builds the kitchen as the official loop does, restores the random state its predecessor trial left after its last env.step (env.rng, the numpy global state, Python's random) and makes one reset; the loop runs all 50 in one process.",
+      "The scenes repeat only on RoboCasa 1.0.1 with the counter fixture's insertion-ordered geom list (list(dict.fromkeys(valid_geoms)) instead of list(set(valid_geoms)), whose order follows heap addresses) and PYTHONHASHSEED=0; the official loop runs unmodified code with a random hash seed, so its own sequences are not reproducible where that order matters.",
+      "The kitchen is built without camera observables (use_camera_obs=False, enable_render=False): no random number, physics or model XML depends on them; the scene-equality check compares it with the literal construction.",
+      "An actor that stops before the horizon without a success is followed by the hold action (zero arm, base and torso deltas, the last gripper command, base_mode -1) until the horizon or a success; a success while holding counts, as in the official loop where the policy keeps stepping."
+    ]
+  },
+  "reporting": {
+    "success_rate_denominator": 2500,
+    "per_task_denominator": 50,
+    "attempts": "first launch only: a relaunch after a declared infrastructure failure before any native step never replaces the first launch's outcome",
+    "category_weights": {
+      "atomic": 18,
+      "composite_seen": 16,
+      "composite_unseen": 16
+    },
+    "leaderboard_fields": {
+      "atomic": "atomic_seen_success",
+      "composite_seen": "composite_seen_success",
+      "composite_unseen": "composite_unseen_success"
+    },
+    "leaderboard_scale": "percent (0-100) of the category mean of per-task success rates; overall = round((18 * atomic + 16 * composite_seen + 16 * composite_unseen) / 50, 1)",
+    "unscored": "an unscored or never-launched trial stays in every denominator as a failure and is listed",
+    "padding": "trials whose success came while holding after the actor stopped are listed",
+    "chain_breaks": "a trial whose predecessor left no snapshot is never started; the break and the trials it cost are listed",
+    "report": "scripts/robocasa_official_report.py"
+  },
+  "auriga_adapter": {
+    "case_adapter": "robocasa_sequential",
+    "comparison_scope": "official_openpi_sequential_protocol",
+    "required_config": {
+      "backend.environment": "robocasa",
+      "robocasa.split": "pretrain",
+      "robocasa.trial_protocol": "official_sequential",
+      "robocasa.compliance": "policy_observations_v2",
+      "robocasa.success_check": "every_step",
+      "robocasa.horizon": "official",
+      "robocasa.cameras": "official_v1"
+    },
+    "grasp_memory_isolation": "fresh_per_attempt",
+    "chain": {
+      "inherit_artifact": "private/robot/trial_rng_snapshot.json",
+      "partition_trials": "complete"
+    },
+    "applied_fields": [
+      "task",
+      "seed",
+      "trial_index"
+    ],
+    "case_identity": {
+      "variant": "split",
+      "eval_seed": "seed",
+      "layout_id": "always 0",
+      "trial_index": "trial"
+    },
+    "known_differences": [
+      "Model, effort, observation, tool and switch settings come from the evaluated Auriga configuration (configs/robocasa-official.json is the development condition configs/robocasa-dev.json on this protocol and split pretrain).",
+      "The 50 trials of a task run as one queue chain: trial k starts only after trial k-1 exited and left its snapshot; chains of different tasks run in parallel.",
+      "Per-trial results of two agents are not paired: a trial's scene depends on the steps of the trials before it."
+    ],
+    "method_settings": {
+      "model": "use the evaluated Auriga configuration",
+      "reasoning_effort": "use the evaluated Auriga configuration; do not override"
+    }
+  }
+}

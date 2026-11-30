@@ -1,0 +1,409 @@
+{
+ "source": "v1 worker outputs for the v1 release condition (control native, backend_privileged_info, robocasa_object_table; calibration and every other switch off): Auriga-Robocasa e3313d6871cc5ea618f7d02004a615ad2667cc57 auriga/robocasa_worker.py RoboCasaAdapter, run on a fake kitchen with tests/robocasa_fixture.py V1_INPUTS; terminal(), observe() and the RPent state dump stubbed in the receipts. Key order is significant.",
+ "capabilities": {
+  "backend": "robocasa_mujoco",
+  "environment": "robocasa",
+  "data_origin": "robocasa_runtime",
+  "runtime_protocol": "robocasa-native-v1",
+  "robot_model_id": "panda-omron",
+  "frame_id": "robocasa_world",
+  "tcp_config_id": "panda-omron-eef-v1",
+  "limits_profile": "robocasa-native-v1",
+  "world_kind": "observed",
+  "dual_arm": false,
+  "mobile_base": true,
+  "torso": true,
+  "effectors": [
+   {
+    "name": "right",
+    "dof": 7,
+    "gripper": "parallel_jaw"
+   }
+  ],
+  "path_kinds": [],
+  "max_waypoints": 0,
+  "modes": [
+   "absolute"
+  ],
+  "max_timeout_s": 3600,
+  "unified_action": {
+   "available": false,
+   "reason": "robocasa_uses_backend_primitives"
+  },
+  "motion_preview": {
+   "available": false
+  },
+  "bounded_wait": null,
+  "backend_primitives": [
+   "robot_stages"
+  ],
+  "backend_queries": [
+   "back_project_batch",
+   "query_world_map",
+   "preview_stages",
+   "success_criteria",
+   "task_progress",
+   "lift_masks"
+  ],
+  "action_budget": {
+   "native_step_limit": null,
+   "source": "robocasa_ignore_done"
+  },
+  "observation_profile": "rgb_proprio_v1",
+  "observation_profiles": [
+   "rgb_proprio_v1"
+  ],
+  "task": "OpenDrawer",
+  "split": "target",
+  "seed": 2,
+  "native_evaluator": "privileged IPC only; never actor observation",
+  "clock_policy": "physics advances only inside primitive execution",
+  "object_table": {
+   "available": true,
+   "source": "sam31_text_masks+rpent_world_map",
+   "cameras": [
+    "agentview",
+    "wrist",
+    "navview"
+   ],
+   "pixel_order": "[row, col], row 0 = top of the published image",
+   "map_window_steps": 25
+  }
+ },
+ "queries_available": [
+  "back_project_batch",
+  "query_world_map",
+  "preview_stages",
+  "success_criteria",
+  "task_progress",
+  "lift_masks"
+ ],
+ "state_summary": {
+  "arms": {
+   "right": {
+    "source_kind": "measurement",
+    "ee_pose": {
+     "position_m": [
+      0.4,
+      0.0,
+      0.9
+     ],
+     "quaternion_xyzw": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+     ],
+     "frame_id": "robocasa_world",
+     "tcp_config_id": "panda-omron-eef-v1",
+     "source_kind": "measurement"
+    },
+    "gripper": {
+     "opening_m": 0.04,
+     "opening_source_kind": "measurement",
+     "contact_feedback": null,
+     "contact_feedback_reason": "no contact sensor exposed"
+    }
+   }
+  },
+  "mobile_base": {
+   "position_m": [
+    0.1,
+    -0.2,
+    0.0
+   ],
+   "quaternion_xyzw": [
+    0.0,
+    0.0,
+    0.6,
+    0.8
+   ],
+   "frame_id": "robocasa_world",
+   "source_kind": "measurement"
+  },
+  "frame_id": "robocasa_world",
+  "tcp_config_id": "panda-omron-eef-v1",
+  "sim_step": 0,
+  "step_domain": "robocasa_control_step"
+ },
+ "observation_keys": [
+  "raw_observation_id",
+  "data_origin",
+  "world_kind",
+  "observation_profile",
+  "robot_model_id",
+  "cameras",
+  "robot_state",
+  "sim_step",
+  "step_domain",
+  "control_dt_s",
+  "sim_time_s",
+  "captured_at",
+  "instruction"
+ ],
+ "camera_ids": [
+  "agentview",
+  "wrist",
+  "navview"
+ ],
+ "camera_keys": [
+  "camera_id",
+  "frame_id",
+  "rgb_path",
+  "image_encoding",
+  "width",
+  "height",
+  "pixel_transform",
+  "capture_alignment",
+  "delivered_to_actor"
+ ],
+ "observation_fixed": {
+  "data_origin": "robocasa_runtime",
+  "world_kind": "observed",
+  "observation_profile": "rgb_proprio_v1",
+  "robot_model_id": "panda-omron",
+  "robot_state": {
+   "arms": {
+    "right": {
+     "source_kind": "measurement",
+     "ee_pose": {
+      "position_m": [
+       0.4,
+       0.0,
+       0.9
+      ],
+      "quaternion_xyzw": [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ],
+      "frame_id": "robocasa_world",
+      "tcp_config_id": "panda-omron-eef-v1",
+      "source_kind": "measurement"
+     },
+     "gripper": {
+      "opening_m": 0.04,
+      "opening_source_kind": "measurement",
+      "contact_feedback": null,
+      "contact_feedback_reason": "no contact sensor exposed"
+     }
+    }
+   },
+   "mobile_base": {
+    "position_m": [
+     0.1,
+     -0.2,
+     0.0
+    ],
+    "quaternion_xyzw": [
+     0.0,
+     0.0,
+     0.6,
+     0.8
+    ],
+    "frame_id": "robocasa_world",
+    "source_kind": "measurement"
+   },
+   "frame_id": "robocasa_world",
+   "tcp_config_id": "panda-omron-eef-v1",
+   "sim_step": 0,
+   "step_domain": "robocasa_control_step"
+  },
+  "sim_step": 0,
+  "step_domain": "robocasa_control_step",
+  "control_dt_s": 0.05,
+  "sim_time_s": 1.25,
+  "instruction": "Open the drawer."
+ },
+ "queries": {
+  "success_criteria": {
+   "text": "def _check_success(self):\n    return self.drawer_open\n"
+  },
+  "task_progress": {
+   "task_progress": {
+    "drawer_open": true,
+    "handle_dist": 0.0346,
+    "count": 2,
+    "numpy_flag": true,
+    "numpy_count": 3,
+    "numpy_value": 0.1235
+   },
+   "success": false
+  }
+ },
+ "receipts": {
+  "completed": {
+   "status": "completed",
+   "reason": null,
+   "executed_native_steps": 3,
+   "physics_advanced": true,
+   "primitive": "robot_stages",
+   "primitive_result": {
+    "status": "completed",
+    "stages": [
+     {
+      "index": 0,
+      "kind": "wait",
+      "ok": true
+     }
+    ],
+    "completed_stages": 1,
+    "tcp_position_m": [
+     0.4,
+     0.0,
+     0.9
+    ],
+    "finger_opening_m": 0.04,
+    "nested": {
+     "value": 0.12346
+    }
+   },
+   "episode_terminal": {
+    "stub": "episode_terminal"
+   },
+   "terminal_observation": {
+    "stub": "terminal_observation"
+   },
+   "task_progress": {
+    "predicates": {
+     "drawer_open": true,
+     "handle_dist": 0.0346,
+     "count": 2,
+     "numpy_flag": true,
+     "numpy_count": 3,
+     "numpy_value": 0.1235
+    },
+    "success": false
+   }
+  },
+  "failed": {
+   "status": "failed",
+   "reason": "stage_0_not_achieved",
+   "executed_native_steps": 2,
+   "physics_advanced": true,
+   "primitive": "robot_stages",
+   "primitive_result": {
+    "status": "failed",
+    "stages": [
+     {
+      "index": 0,
+      "kind": "wait",
+      "ok": false,
+      "reason": "x"
+     }
+    ],
+    "completed_stages": 0,
+    "failed_stage": 0
+   },
+   "episode_terminal": {
+    "stub": "episode_terminal"
+   },
+   "terminal_observation": {
+    "stub": "terminal_observation"
+   },
+   "task_progress": {
+    "predicates": {
+     "drawer_open": true,
+     "handle_dist": 0.0346,
+     "count": 2,
+     "numpy_flag": true,
+     "numpy_count": 3,
+     "numpy_value": 0.1235
+    },
+    "success": false
+   }
+  },
+  "stopped": {
+   "status": "stopped",
+   "reason": "stage_0_not_achieved",
+   "executed_native_steps": 0,
+   "physics_advanced": false,
+   "primitive": "robot_stages",
+   "primitive_result": {
+    "status": "stopped",
+    "stages": [
+     {
+      "index": 0,
+      "kind": "wait",
+      "ok": false,
+      "reason": "stopped_by_cancel"
+     }
+    ],
+    "completed_stages": 0
+   },
+   "episode_terminal": {
+    "stub": "episode_terminal"
+   },
+   "terminal_observation": {
+    "stub": "terminal_observation"
+   },
+   "stop_confirmed": true,
+   "task_progress": {
+    "predicates": {
+     "drawer_open": true,
+     "handle_dist": 0.0346,
+     "count": 2,
+     "numpy_flag": true,
+     "numpy_count": 3,
+     "numpy_value": 0.1235
+    },
+    "success": false
+   }
+  },
+  "invalid_program": {
+   "status": "failed",
+   "reason": "invalid_stage_program:stage_0_unknown_kind",
+   "executed_native_steps": 0,
+   "physics_advanced": false,
+   "primitive": "robot_stages",
+   "primitive_result": {
+    "status": "failed",
+    "reason": "invalid_stage_program:stage_0_unknown_kind",
+    "stages": [],
+    "completed_stages": 0,
+    "physics_advanced": false
+   },
+   "episode_terminal": {
+    "stub": "episode_terminal"
+   },
+   "terminal_observation": {
+    "stub": "terminal_observation"
+   }
+  },
+  "invalid_clearance": {
+   "status": "failed",
+   "reason": "invalid_stage_program:clearance_evidence_not_enabled",
+   "executed_native_steps": 0,
+   "physics_advanced": false,
+   "primitive": "robot_stages",
+   "primitive_result": {
+    "status": "failed",
+    "reason": "invalid_stage_program:clearance_evidence_not_enabled",
+    "stages": [],
+    "completed_stages": 0,
+    "physics_advanced": false
+   },
+   "episode_terminal": {
+    "stub": "episode_terminal"
+   },
+   "terminal_observation": {
+    "stub": "terminal_observation"
+   }
+  }
+ },
+ "progress": [
+  {
+   "phase": "started",
+   "executed_steps": 0
+  },
+  {
+   "phase": "started",
+   "executed_steps": 0
+  },
+  {
+   "phase": "started",
+   "executed_steps": 0
+  }
+ ]
+}

@@ -283,6 +283,57 @@ class AgentSandboxPlanTest(unittest.TestCase):
                 sandbox.close()
         self.assertEqual(list(self.ipc.iterdir()), [])
 
+    def test_configured_bubblewrap_replaces_the_path_lookup(self):
+        pinned = golden._executable(self.root / "host/pinned-bubblewrap/bwrap")
+        probed = []
+        with golden.planning_host(self.root, AgentSandbox) as host, \
+                mock.patch.object(AgentSandbox, "_probe_user_namespace",
+                                  staticmethod(lambda bwrap, *args, **kwargs: probed.append(bwrap) or True)):
+            sandbox = AgentSandbox(self.private / "sandbox", self.ipc, self.actor, packages=False, bwrap=pinned)
+            try:
+                prefix, _ = sandbox.prepare()
+            finally:
+                sandbox.close()
+        self.assertEqual(prefix[:3], [host.tools["env"], "-i", str(pinned)])
+        self.assertNotIn(host.tools["bwrap"], prefix)
+        self.assertEqual(probed, [str(pinned)])           # the user-namespace probe runs the same executable
+
+    def test_configured_bubblewrap_is_never_replaced_by_the_path_lookup(self):
+        not_executable = self.root / "host/plain-file"
+        not_executable.parent.mkdir(parents=True)
+        not_executable.write_text("")
+        for sandbox_class, prefix in ((AgentSandbox, "agent_sandbox"), (CodexSandbox, "codex_sandbox")):
+            for configured in (self.root / "host/missing/bwrap", not_executable, self.root / "host"):
+                with self.subTest(sandbox=sandbox_class.__name__, configured=configured), \
+                        golden.planning_host(self.root, sandbox_class):
+                    if sandbox_class is CodexSandbox:
+                        sandbox = CodexSandbox(self.private / "sandbox", self.ipc, self.actor,
+                                               self.private / "codex-home", golden._executable(self.root / "codex"),
+                                               packages=False, bwrap=configured)
+                    else:
+                        sandbox = AgentSandbox(self.private / "sandbox", self.ipc, self.actor, packages=False,
+                                               bwrap=configured)
+                    with self.assertRaisesRegex(RuntimeError, "^" + prefix + "_configured_bubblewrap_not_executable$"):
+                        sandbox.prepare()
+                    self.assertFalse(sandbox.prepared)
+        with self.assertRaisesRegex(ValueError, "agent_sandbox_bubblewrap_path_must_be_absolute"):
+            AgentSandbox(self.private / "sandbox", self.ipc, self.actor, packages=False, bwrap="bin/bwrap")
+
+    def test_ripgrep_follows_packages_unless_requested(self):
+        rg = ("<ROOT>/host/bin/rg", "/opt/auriga-bin/rg", True)
+        for packages, ripgrep, mounted in ((True, None, True), (False, None, False), (False, True, True),
+                                           (True, False, False)):
+            with self.subTest(packages=packages, ripgrep=ripgrep), golden.planning_host(self.root, AgentSandbox):
+                sandbox = AgentSandbox(self.private / "sandbox", self.ipc, self.actor, packages=packages,
+                                       ripgrep=ripgrep)
+                try:
+                    _, env = sandbox.prepare()
+                finally:
+                    sandbox.close()
+                self.assertEqual(rg in self._relative(sandbox.mounts), mounted)
+                self.assertEqual(env["PATH"], ("/opt/auriga-bin:" if mounted else "") + os.defpath)
+                self.assertEqual("PIP_INDEX_URL" in env, packages)
+
     def test_package_proxy_port_avoids_relay_and_inbound_ports(self):
         sandbox = AgentSandbox(self.private / "sandbox", self.ipc, self.actor, ports=[18889],
                                inbound_ports=[18888], packages=False)

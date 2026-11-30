@@ -1,0 +1,26 @@
+{
+  "group_id": "robocasa365-target50-dev",
+  "partition_id": "w33",
+  "blocks": [
+    {
+      "tasks": [
+        "CategorizeCondiments",
+        "GarnishPancake",
+        "HeatKebabSandwich",
+        "MakeIceLemonade",
+        "PackIdenticalLunches",
+        "SeparateFreezerRack",
+        "SteamInMicrowave",
+        "StirVegetables",
+        "StoreLeftoversInBowl",
+        "WaffleReheat",
+        "WashFruitColander"
+      ],
+      "seeds": [
+        1,
+        2,
+        3
+      ]
+    }
+  ]
+}

@@ -115,6 +115,31 @@ ACTOR_EVIDENCE_POLICY = {
     "unknown_evidence": "retain v1 request credit and idle limit",
 }
 
+# features.persist_until_terminal='v1' (iteration 2, F3). p4cmp: 20 episodes ended with actor_no_progress while the
+# episode still ran, the actor having found "no evidence that a correction is needed" (a keycap not pressed home, a
+# letter without its missing strokes). With the switch, the first completed final at an unchanged native count is
+# not counted; its continuation carries PERSIST_NUDGE. The nudge states only a protocol fact the actor already sees
+# (the episode has not ended: frames keep arriving) and generic correction advice: no score, progress, stage,
+# budget or checker fact. Once per plateau: a native action count increase resets it.
+# Limits: the idle-final limit becomes PERSIST_IDLE_LIMIT (5) under both policies, i.e. from 3 (progress policy) and
+# from 2 (recovery-evidence policy, the default with recovery_evidence=True). With the uncounted first final, five
+# counted idle finals are the sixth final of the plateau, which is also the unchanged recovery-final limit (6): a
+# plateau without new activity now ends at that hard limit, recorded as recovery_final_limit. The hard limit still
+# bounds every plateau (only a native action count increase resets it).
+PERSIST_VERSION = "v1"
+PERSIST_IDLE_LIMIT = 5
+PERSIST_NUDGE = ("环境尚未结束，episode 仍在运行。请重新观察，对照任务指令逐项检查目标状态；凡是没有完全达到的"
+                 "（例如没有压紧、没有插到底、笔画不完整、物体没有完全进入容器），做一次纠正动作。")
+PERSIST_POLICY = {
+    "version": "persist_until_terminal_v1",
+    "first_plateau_final": "not_counted; next continuation carries the fixed persist nudge",
+    "idle_final_limit": PERSIST_IDLE_LIMIT,
+    "idle_final_limit_replaces": {"progress": ACTOR_PROGRESS_IDLE_LIMIT, "recovery_evidence": ACTOR_EVIDENCE_IDLE_LIMIT},
+    "recovery_final_limit": ACTOR_PROGRESS_RECOVERY_LIMIT,
+    "reset_on": ["native_action_count_increase", "episode_change", "thread_change"],
+    "nudge_content": "protocol fact (episode still running) and generic correction advice; no score or progress",
+}
+
 # A request is evidence of an attempted investigation, not its success. The hard
 # recovery limit bounds even endlessly varied arguments or invalid attempts.
 _RECOVERY_TOOLS = frozenset({
@@ -300,6 +325,8 @@ class ActorProgressTracker:
     tested_candidates: dict = field(default_factory=dict)
     budget_rejected_turns: int = 0
     last_evidence: dict | None = None
+    persist: str | None = None   # features.persist_until_terminal ('v1') or None (off)
+    persist_nudged: bool = False
 
     def observe(self, *, thread_id, turn_id, episode_id, native_action_count, activity=(), evidence=None):
         if not thread_id or not turn_id or not episode_id:
@@ -315,6 +342,7 @@ class ActorProgressTracker:
             self.tested_candidates.clear()
             self.budget_rejected_turns = 0
             self.last_evidence = None
+            self.persist_nudged = False
         if turn_id in self.seen_turns:
             return None
         self.seen_turns.add(turn_id)
@@ -324,7 +352,7 @@ class ActorProgressTracker:
                           and evidence.get("status") == "available"
                           and evidence.get("native_action_count") == native_action_count)
         policy = ACTOR_EVIDENCE_POLICY if evidence_valid else ACTOR_PROGRESS_POLICY
-        idle_limit = policy["idle_final_limit"]
+        idle_limit = PERSIST_IDLE_LIMIT if self.persist else policy["idle_final_limit"]
         if evidence_valid:
             activity = set(evidence.get("activity", ()))
             for candidate in evidence.get("candidates", []):
@@ -345,6 +373,7 @@ class ActorProgressTracker:
                 status="unknown", reason="native_action_count_unknown_or_regressed",
                 thread_id=thread_id, turn_id=turn_id, episode_id=episode_id,
                 native_action_count=native_action_count)
+        nudge = False
         baseline = self.native_action_count is None or native_action_count > self.native_action_count
         if baseline:
             self.native_action_count = native_action_count
@@ -352,12 +381,18 @@ class ActorProgressTracker:
             self.seen_activity = activity
             self.tested_candidates.clear()
             self.budget_rejected_turns = 0
+            self.persist_nudged = False
             novel = set()
         else:
             novel = activity - self.seen_activity
             self.seen_activity.update(activity)
             self.no_native_finals += 1
-            self.idle_finals = 0 if novel else self.idle_finals + 1
+            nudge = bool(self.persist) and not self.persist_nudged
+            if nudge:
+                # persist_until_terminal: the first final of this plateau is not counted.
+                self.persist_nudged = True
+            else:
+                self.idle_finals = 0 if novel else self.idle_finals + 1
         if evidence_valid:
             self.last_evidence = evidence
             self.budget_rejected_turns = (self.budget_rejected_turns + 1
@@ -383,7 +418,9 @@ class ActorProgressTracker:
             new_activity_count=len(novel), new_activity=sorted(novel),
             thread_id=thread_id, turn_id=turn_id, episode_id=episode_id,
             native_action_count=native_action_count,
-            **({"recovery_evidence": self.recovery_context()} if evidence_valid else {}))
+            **({"recovery_evidence": self.recovery_context()} if evidence_valid else {}),
+            **({"persist_until_terminal": self.persist, "persist_nudge": nudge}
+               if self.persist else {}))
 
     def recovery_context(self):
         """Compact current plateau ledger; the full turn evidence stays in events."""

@@ -20,7 +20,7 @@
 
 ---
 
-**Auriga** is an agent harness for embodied robot manipulation. A model runs in a persistent agent session—Codex (default), Claude Code, or OpenCode—looks at camera images and robot state, plans, calls tools, writes and reviews small helper programs, and moves a robot—while the harness owns the execution boundary, the run state, and the evidence record. The default environment is the [RoboDojo](https://robodojo-benchmark.com/) simulation benchmark with a dual-arm **ARX X5**.
+**Auriga** is an agent harness for embodied robot manipulation. A model runs in a persistent agent session—Codex (default), Claude Code, or OpenCode—looks at camera images and robot state, plans, calls tools, writes and reviews small helper programs, and moves a robot—while the harness owns the execution boundary, the run state, and the evidence record. The default environment is the [RoboDojo](https://robodojo-benchmark.com/) simulation benchmark with a dual-arm **ARX X5**. Two more benchmarks have their own backends: **RoboCasa365** kitchens (Target50 tasks with a PandaOmron mobile manipulator in an Auriga-owned MuJoCo worker) and **RoboColiseum 2.0 Season II** on the GenieSim CoRobot protocol (G2, G1, ARX, Agilex and Wuji embodiments, run locally or as hosted leaderboard jobs).
 
 Instead of hardcoding task-specific scripts or handing control to an open-loop policy, Auriga keeps **the model in the lead** and treats tools as scene-neutral instruments:
 - **Deliberate before moving**: The model localizes objects in 3D via calibrated multi-view geometry and previews multi-stage dual-arm trajectories while the world is paused.
@@ -44,9 +44,13 @@ A run is an **observe → decide → act → feedback** loop:
 3. `robot_action(action="execute", plan_id=...)` runs the cached plan through [`Harness.execute`](auriga/runtime/harness.py) and monitors arrival tolerances and grip guards.
 4. In RoboDojo, simulated physics is paused while the model thinks and only advances through actions or explicit `robot_wait` calls. Task scores come strictly from the native evaluator.
 
+**Backends.** `backend.environment` selects the environment: `robodojo` (default; Isaac Sim, dual-arm ARX X5), `robocasa` (RoboCasa365 kitchens; the kitchen advances only while `robot_action` executes, and episodes end at the native success check or the official per-task horizon) or `robocoliseum` (an official GenieSim CoRobot policy endpoint; GenieSim owns the simulator, task progression and scores). Per-backend behaviour is declared as facts on each backend class, which the Workbench, Harness, agent session, queue and scoring read through [`robot/backends/factory.py`](auriga/robot/backends/factory.py). Every physical action still goes through `Harness.execute`.
+
 ---
 
 ## Benchmark Results
+
+### RoboDojo
 
 Mean Score (0–100) and Success Rate (SR) on the 42-task [RoboDojo](https://robodojo-benchmark.com/) benchmark against representative baselines:
 
@@ -58,6 +62,30 @@ Mean Score (0–100) and Success Rate (SR) on the 42-task [RoboDojo](https://rob
 | HexaShell-Preview | Agent | 53.2 / 46.9% | 39.2 | 41.3 | 42.9 | 84.5 | 58.0 |
 | PyRUA-Lean | Agent | 55.3 / 50.4% | 48.3 | 44.8 | 54.3 | 68.4 | 60.6 |
 | **Auriga (Ours)** | **Agent** | **64.0 / 57.7%** | **52.9** | 46.3 | 62.1 | **93.4** | **65.4** |
+
+### RoboCasa365 Target50
+
+Development panel `partition-t340` of [`robocasa365-target50-dev`](benchmarks/robocasa365-target50-dev/README.md) (split `target`; 18 atomic tasks × seeds 1–10 and 32 composite tasks × seeds 1–5), RoboCasa365 v2 port at commit `5fd7cdd`, development condition [`configs/robocasa-dev.json`](configs/robocasa-dev.json): the official per-task horizon H enforced, no privileged success signal during the episode (compliance profile `policy_observations_v2`), `gpt-6.2-astra` with reasoning effort `high` and 100 model completions per episode, first launch of every cell.
+
+| Cells succeeded | Task-weighted (18/16/16) | Atomic | Composite-Seen | Composite-Unseen |
+| :---: | :---: | :---: | :---: | :---: |
+| 220 / 340 | **62.0%** | 72.2% | 53.8% | 58.8% |
+
+This is a development measurement, not an official leaderboard result: the official protocol (split `pretrain`, seed 7, 50 sequential trials per task) is the [`robocasa365-target50-official`](benchmarks/robocasa365-target50-official/README.md) group, and no complete run of it is reported here. The technical report's 73.2% (71.8% earlier, on 2,500 episodes) was measured with the frozen v1 package (private repository `StellarEdge-AI/Auriga-Robocasa`, `e3313d6`) under the RPent/PyRUA-Lean task-feedback interface and without a step horizon. The two protocols differ, so the numbers are not comparable. See [RoboCasa365 Backend](docs/development/robocasa.md#results).
+
+### RoboColiseum 2.0 Season II
+
+The first leaderboard submission (platform job `f3ec77e1`) ran in [hosted mode](docs/development/robocoliseum-hosted.md) with the Season II submission configuration ([`configs/robocoliseum-submission-s2.json`](configs/robocoliseum-submission-s2.json) and its per-robot profiles). Its season score is **0.3025**, the mean of the four boards. The local column is an offline estimate: 150 local episodes (`p4cmp`) with `gpt-6.2-astra` on GenieSim v37, not a leaderboard score.
+
+| Board | Leaderboard (first submission) | Local offline estimate |
+| :--- | :---: | :---: |
+| Precision Manipulation (finemanip) | 0.6025 | 0.690 |
+| Cross-Embodiment Transfer (crsemb) | 0.3698 | 0.458 |
+| Whole-Body Coordination (wbc) | 0.057 | 0.222 |
+| Dexterous Manipulation (dexmanip) | 0.1809 | 0.239 |
+| **Season (mean of boards)** | **0.3025** | – |
+
+A second submission is being evaluated and has no final score yet. It adds the WBC base-control fix: wbc requests now route to the base-control profile by default ([Embodiment routing](docs/development/robocoliseum-hosted.md#embodiment-routing)). See [RoboColiseum Integration](docs/development/robocoliseum.md#results-season-ii).
 
 ---
 
@@ -92,6 +120,8 @@ See [Unified Actions & Program Review](docs/development/unified-actions.md) and 
 - **Conda / Mamba**: [Miniforge](https://github.com/conda-forge/miniforge) (`mamba`). The project uses a single conda environment named `Auriga` (Python 3.12, see [`environment.yml`](environment.yml)); do not create a `.venv`.
 - **Node.js**: Node.js 22 and `npm` to build the Web UI.
 - **RoboDojo**: RoboDojo with Isaac Sim, IsaacLab, and task assets, pinned and patched as described in [RoboDojo Environment Setup](docs/development/robodojo-setup.md) (runs in its own interpreter).
+- **Optional RoboCasa365**: an RPent checkout with RoboCasa 1.0.1 and its own Python 3.10 interpreter (the official sequential protocol needs the MuJoCo 3.3.1 official stack), and the SAM 3.1 text-segmentation service for `object_table`; see [RoboCasa365 Backend](docs/development/robocasa.md).
+- **Optional RoboColiseum**: a GenieSim checkout with its native runner and assets in their own Isaac interpreter, the G2 `ik_solver` wheel and `IK-SDK` from the same GenieSim source, and the SAM 3.1 service for object measurements; hosted jobs also need `pip install -e '.[hosted]'` and a robocoliseum.ai job. See [RoboColiseum Integration](docs/development/robocoliseum.md) and [Hosted Mode](docs/development/robocoliseum-hosted.md).
 - **Codex Home**: `~/.codex` (by default) with credentials for a Responses-compatible model provider. The default model is `gpt-6.1-sol` with reasoning effort `high`; the Codex SDK/CLI version is pinned in `requirements.lock.txt`.
 - **Optional VGGT Service**: The [VGGT perception service](services/vggt_height/README.md) (`http://127.0.0.1:8331`) provides 3D object tables, point clouds, and height estimates. If the service is not running, those attachments are marked unavailable and the run continues; set `"external_perception": false` to disable it.
 
@@ -206,6 +236,10 @@ mamba run -n Auriga python -m auriga.apps.replay.hd_replay --source-run runs/my-
 Batch evaluation uses a manifest and the queue (`python -m auriga.apps.evaluation.queue`). Fixed benchmark suites in [`benchmarks/`](benchmarks) generate manifests:
 - [`gpt-as-policy-10`](benchmarks/gpt-as-policy-10/README.md): 10 tasks × 5 scenes (50 cases).
 - [`robodojo-42-15`](benchmarks/robodojo-42-15/README.md): All 42 official tasks × 15 scenes (630 cases).
+- [`robocasa365-target50-dev`](benchmarks/robocasa365-target50-dev/README.md): RoboCasa365 Target50 development cells, 50 tasks × seeds 1–50 on the `target` split (2,500 cases; partitions for the 340-, 150-, 55-, 50- and 33-case panels). Needs a RoboCasa backend configuration; not the official leaderboard protocol.
+- [`robocasa365-target50-official`](benchmarks/robocasa365-target50-official/README.md): the official RoboCasa365 sequential protocol, 50 Target50 tasks × 50 trials on the `pretrain` split with seed 7 (2,500 trials, one queue chain per task) under [`configs/robocasa-official.json`](configs/robocasa-official.json); its report writes the leaderboard JSON for the complete protocol only.
+- [`robocasa365-target50-sequential-dev`](benchmarks/robocasa365-target50-sequential-dev/README.md): development cells of that protocol, 50 tasks × trials 0–2 on the `target` split with seed 11 (150 trials); never leaderboard results.
+- [`robocoliseum`](benchmarks/robocoliseum/README.md): RoboColiseum protocols for the local runner, the 8-case comparison of Auriga, PyRUA-Lean and Agent2Act ([comparison guide](docs/development/robocoliseum-comparison.md)) and the [`staged-v1`](benchmarks/robocoliseum/staged-v1/README.md) nested levels A–F over every episode of the four official g2op tracks. Leaderboard jobs run in [hosted mode](docs/development/robocoliseum-hosted.md) instead.
 
 See the [Running Guide](docs/development/running.md) for session resume, interactive control, batch scheduling, reports, and audits.
 
@@ -215,7 +249,7 @@ See the [Running Guide](docs/development/running.md) for session resume, interac
 
 Generated code runs as your OS user by default (`features.sandbox_enabled=false`): native agent commands, sub-agents, and `program_run` have your user's file and network access, and only the harness's application-level boundaries apply (observation filtering, action admission, program review).
 
-On Linux hosts with `bubblewrap`, Landlock ABI ≥ 4, and `libseccomp`, you can enable OS isolation with `{"version": 1, "features": {"sandbox_enabled": true}}`; startup fails explicitly instead of downgrading when isolation is unavailable. See [Code Execution Sandbox](docs/development/configuration.md#code-execution-sandbox). Keep credentials in `~/.codex`, never in the repository.
+On Linux hosts with `bubblewrap` ≥ 0.8, unprivileged user namespaces, Landlock ABI ≥ 1, and `libseccomp`, you can enable OS isolation with `{"version": 1, "features": {"sandbox_enabled": true}}`; startup fails explicitly instead of downgrading when isolation is unavailable. See [Code Execution Sandbox](docs/development/configuration.md#code-execution-sandbox). Keep credentials in `~/.codex`, never in the repository.
 
 ---
 
@@ -224,23 +258,26 @@ On Linux hosts with `bubblewrap`, Landlock ABI ≥ 4, and `libseccomp`, you can 
 ```text
 auriga/        Python package, six layers; module imports only point downward
   core/          contracts, configuration, information boundary, storage, model-facing presentation
-  robot/         robot model and calibration, motion contracts and planners, RoboDojo backend
+  robot/         robot model and calibration, motion contracts and planners, RoboDojo, RoboCasa and RoboColiseum backends
   perception/    image measurement, overlays, optional external perception, RGB-D, scene store
   cortex/        agent session backends (Codex / Claude Code / OpenCode) and sandbox, actor startup context, turn supervision
   runtime/       Harness, robot_action orchestration, tool registry and plugins, programs, policy bridge
-  apps/          gateway/workbench, experiment library, evaluation queue, HD replay, reference baseline
+  apps/          gateway/workbench, experiment library, evaluation queue, HD, RoboCasa and G2 tool replay,
+                 RoboColiseum runner and hosted mode, reference baseline
 web/           workbench and experiment-library frontend (built into the package)
 configs/       default configuration, full example, image settings, presets, pricing cards
 benchmarks/    fixed benchmark groups (cases and partitions)
-scripts/       packaging, benchmark-group generator, compatibility entry points, probes
+scripts/       packaging, benchmark-group generator, compatibility entry points, probes, RoboCasa/RoboColiseum tools
 services/      optional VGGT 3D perception service
 contracts/     protocol fixtures used by tests
 tests/         CPU contract and regression tests
-third_party/   pinned third-party material with licenses (Codex model catalog, RoboProbe)
+deploy/        container deployment of RoboColiseum hosted mode
+patches/       simulator patches applied outside this repository (GenieSim inference pause)
+third_party/   pinned third-party material with licenses (Codex model catalog, RoboProbe, RoboColiseum IK goal configuration)
 docs/          development guides, design documents, and perception notes
 ```
 
-**Code tour**: [`auriga/apps/gateway/cli.py`](auriga/apps/gateway/cli.py) builds a [`Workbench`](auriga/apps/gateway/workbench.py), which starts the configured agent session (`agent.backend`; [`auriga/cortex/agents/factory.py`](auriga/cortex/agents/factory.py) selects `CodexSession` in [`auriga/cortex/session/codex.py`](auriga/cortex/session/codex.py), `ClaudeCodeSession`, or `OpenCodeSession`) and the [`Harness`](auriga/runtime/harness.py). Tools are declared in [`auriga/runtime/tools/definitions.py`](auriga/runtime/tools/definitions.py) and assembled in [`auriga/runtime/tools/builtins.py`](auriga/runtime/tools/builtins.py); `robot_action` lives in [`auriga/runtime/actions/unified_actions.py`](auriga/runtime/actions/unified_actions.py). Physical execution goes from [`Harness.execute`](auriga/runtime/harness.py) over [`auriga/robot/backends/robodojo/robot_process.py`](auriga/robot/backends/robodojo/robot_process.py) to [`auriga/robot/backends/robodojo/robot_worker.py`](auriga/robot/backends/robodojo/robot_worker.py) inside the RoboDojo interpreter. See the [Agent Backends guide](docs/development/agent-backends.md) for how Claude Code and OpenCode fit the same contract.
+**Code tour**: [`auriga/apps/gateway/cli.py`](auriga/apps/gateway/cli.py) builds a [`Workbench`](auriga/apps/gateway/workbench.py), which starts the configured agent session (`agent.backend`; [`auriga/cortex/agents/factory.py`](auriga/cortex/agents/factory.py) selects `CodexSession` in [`auriga/cortex/session/codex.py`](auriga/cortex/session/codex.py), `ClaudeCodeSession`, or `OpenCodeSession`) and the [`Harness`](auriga/runtime/harness.py). Tools are declared in [`auriga/runtime/tools/definitions.py`](auriga/runtime/tools/definitions.py) and assembled in [`auriga/runtime/tools/builtins.py`](auriga/runtime/tools/builtins.py); `robot_action` lives in [`auriga/runtime/actions/unified_actions.py`](auriga/runtime/actions/unified_actions.py). Physical execution goes from [`Harness.execute`](auriga/runtime/harness.py) over [`auriga/robot/backends/robodojo/robot_process.py`](auriga/robot/backends/robodojo/robot_process.py) to [`auriga/robot/backends/robodojo/robot_worker.py`](auriga/robot/backends/robodojo/robot_worker.py) inside the RoboDojo interpreter; RoboCasa365 kitchens use the same process owner with [`auriga/robot/backends/robocasa/worker.py`](auriga/robot/backends/robocasa/worker.py) ([RoboCasa365 Backend](docs/development/robocasa.md)). RoboColiseum's [`RobotBackend`](auriga/robot/backends/robocoliseum/backend.py) answers the official CoRobot requests of a GenieSim runner that it does not own ([RoboColiseum Integration](docs/development/robocoliseum.md)). See the [Agent Backends guide](docs/development/agent-backends.md) for how Claude Code and OpenCode fit the same contract.
 
 ---
 
@@ -248,14 +285,14 @@ docs/          development guides, design documents, and perception notes
 
 | You want to… | Read |
 | :--- | :--- |
-| Run tasks and benchmarks | [Running Guide](docs/development/running.md), [Configuration](docs/development/configuration.md), [RoboDojo Setup](docs/development/robodojo-setup.md) |
+| Run tasks and benchmarks | [Running Guide](docs/development/running.md), [Configuration](docs/development/configuration.md), [RoboDojo Setup](docs/development/robodojo-setup.md), [RoboCasa365 Backend](docs/development/robocasa.md), [RoboColiseum Integration](docs/development/robocoliseum.md), [RoboColiseum Hosted Mode](docs/development/robocoliseum-hosted.md) |
 | Understand how a call flows | [Implementation Architecture](docs/development/architecture.md), [Shared Protocol](docs/design/shared-protocol.md) |
 | Add or change a tool | [Tool Contracts & Plugins](docs/development/tool-plugins.md), [Extension Guide](docs/development/extensions.md) |
 | Add a robot or environment | [Robot & Environment Integration](docs/development/robot-environment-integration.md), [Backend Boundaries](docs/development/robot-backend-boundaries.md) |
 | Know what the model may see | [Actor Information Boundary](docs/development/actor-information-boundary.md) |
 | Work on 3D perception | [obs3d](docs/obs3d.md), [object_table](docs/object_table.md), [scene3d](docs/scene3d.md), [vggt_height](docs/vggt_height.md) |
 | Work on the Web UI | [web/README.md](web/README.md) |
-| Browse and replay experiments | [Experiment Library](docs/development/experiment-library.md), [HD Replay](docs/development/hd-replay.md) |
+| Browse and replay experiments | [Experiment Library](docs/development/experiment-library.md), [HD Replay](docs/development/hd-replay.md), [RoboCasa Tool Replay](docs/development/robocasa-tool-replay.md), [G2 Replay](docs/development/g2-tool-replay.md) |
 | Contribute | [AGENTS.md](AGENTS.md), [Validation Guide](docs/development/validation.md), [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 Full index: [docs/README.md](docs/README.md).
@@ -264,7 +301,7 @@ Full index: [docs/README.md](docs/README.md).
 
 ## License & Third-Party Material
 
-Auriga is released under the [MIT License](LICENSE). [`third_party/`](third_party) keeps upstream licenses and provenance for vendored material (Codex model catalog and RoboProbe reference code, both Apache-2.0). RoboDojo, Isaac Sim, IsaacLab, cuRobo, and model weights are not distributed with this repository.
+Auriga is released under the [MIT License](LICENSE). [`third_party/`](third_party) keeps upstream licenses and provenance for vendored material (Codex model catalog, RoboProbe reference code and the RoboColiseum G2 IK goal configuration from PyRUA-Lean, all Apache-2.0). RoboDojo, Isaac Sim, IsaacLab, cuRobo, RoboCasa, GenieSim and its assets, and model weights are not distributed with this repository.
 
 ---
 

@@ -9,10 +9,12 @@ description = "Agent harness for embodied manipulation: a model-led agent sessio
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.11"
-dependencies = ["aiohttp==3.13.2", "openai-codex==0.160.0", "numpy==2.5.3", "scipy==1.18.1", "opencv-python-headless==5.0.0.93", "jsonschema==4.26.0", "Pillow==12.1.1"]
+dependencies = ["aiohttp==3.13.2", "openai-codex==0.160.0", "numpy==2.5.3", "scipy==1.18.1", "opencv-python-headless==5.0.0.93", "jsonschema==4.26.0", "Pillow==12.1.1", "msgpack==1.2.4"]
 
 [project.optional-dependencies]
 claude = ["claude-agent-sdk==0.2.180"]
+# RoboColiseum hosted mode (auriga/apps/robocoliseum_hosted): the official tunnel client uses the websockets 15 API.
+hosted = ["websockets>=15,<16"]
 
 [project.scripts]
 auriga = "auriga.apps.gateway.cli:main"
@@ -26,10 +28,11 @@ namespaces = false
 
 [tool.setuptools.package-data]
 auriga = ["web_assets/*", "reference_sources/**/*"]
-"auriga.core" = ["default_config.json"]
+"auriga.core" = ["default_config.json", "robocoliseum_config.json"]
 "auriga.cortex.session" = ["codex_responses.json", "codex_models.json"]
-"auriga.cortex.context" = ["robodojo_task_rules.json", "task_instruction_overrides.json"]
+"auriga.cortex.context" = ["robodojo_task_rules.json", "robocasa_task_rules.json", "robocasa_task_rules_v2.json", "task_instruction_overrides.json"]
 "auriga.apps.library" = ["experiment_group_relations.json"]
+"auriga.robot.backends.robocasa" = ["robocasa_tools.json", "horizons.json"]
 "auriga.robot.model" = ["robot_information_data/*/*.json", "robot_information_data/*/*.txt", "robot_information_data/*/*.png", "robot_information_data/*/*.zip", "robot_information_data/*/cad/*.STEP"]
 "auriga.runtime.policy.policy_workers" = ["*.json"]
 "auriga.cortex.agents.opencode" = ["opencode_routes.json"]

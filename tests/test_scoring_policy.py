@@ -106,6 +106,32 @@ class TaskLimitScoringChecks(unittest.TestCase):
                 self.assertEqual(result["normalized_score"], .4)
                 self.assertEqual(result["termination_authority"], "robodojo_environment")
 
+    def test_terminal_authority_comes_from_the_terminal_or_runtime_protocol_never_a_fixed_backend(self):
+        from auriga.apps.library.scoring import load_effective_summary, terminal_authority
+        failure = dict(ended=True, success=False, reason="native_step_limit")
+        cases = (({}, failure, "robodojo_environment"),
+                 ({"runtime_protocol": "robodojo-native-v1"}, failure, "robodojo_environment"),
+                 ({"runtime_protocol": "robocasa-native-v1"}, failure, "robocasa_environment"),
+                 ({"runtime_protocol": "robocasa-native-v1"}, {**failure, "authority": "robocasa_official_loop"},
+                  "robocasa_official_loop"),
+                 ({"runtime_protocol": "not a protocol"}, failure, "robodojo_environment"))
+        for changes, terminal, expected in cases:
+            with self.subTest(changes=changes, terminal=terminal):
+                self.assertEqual(terminal_authority(changes, terminal), expected)
+                result = classify_episode_result(self.snapshot(native_episode=terminal, **changes), "stopped")
+                self.assertEqual(result["primary_outcome"], "scored_failure")
+                self.assertEqual(result["termination_authority"], expected)
+                self.assertEqual(result["failure_reason"]["authority"], expected)
+        # A harness stop keeps harness authority whatever the environment.
+        result = classify_episode_result(self.snapshot(runtime_protocol="robocasa-native-v1"), "stopped")
+        self.assertEqual((result["termination_authority"], result["failure_reason"]["authority"]), ("harness", "harness"))
+        # Historical summaries scored before this policy describe their failure with the same authority.
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "summary.json").write_text(json.dumps(dict(task_success=False, scored_episode=True,
+                runtime_protocol="robocasa-native-v1", native_episode=dict(failure))))
+            described = load_effective_summary(directory)
+        self.assertEqual(described["failure_reason"]["authority"], "robocasa_environment")
+
     def test_native_terminal_result_survives_unknown_cleanup_status(self):
         for success, score in ((True, 1.), (False, .4)):
             with self.subTest(success=success):
@@ -163,6 +189,71 @@ class TaskLimitScoringChecks(unittest.TestCase):
         self.assertIsNone(result["normalized_score"])
         self.assertIsNone(result["task_success"])
 
+
+
+class TerminalVerdictScoringChecks(unittest.TestCase):
+    """A compliant run's recorded verdict decides an ended episode whose native evaluation is missing."""
+
+    def summary(self, success=True, **changes):
+        terminal = dict(ended=True, success=success, reason="native_success" if success else "native_step_limit",
+                        native_action_count=120, native_step_limit=None)
+        result = dict(benchmark=True, runtime_protocol="robocasa-native-v1", termination_reason="native_episode_ended",
+                      native_episode=terminal, cleanup_status="completed", infrastructure_error=None,
+                      native_verdict=dict(success=success, reason=terminal["reason"], native_action_count=120,
+                                          score_scale="binary", source="native_terminal",
+                                          profile="policy_observations_v2"))
+        result.update(changes)
+        return result
+
+    def test_missing_evaluation_is_scored_from_the_verdict(self):
+        for success, outcome, score in ((True, "scored_success", 1.0), (False, "scored_failure", 0.0)):
+            for status, error in (("completed", None), ("failed", "robot worker disconnected (exit=1)"),
+                                  ("unknown", None)):
+                with self.subTest(success=success, status=status):
+                    result = classify_episode_result(self.summary(success, infrastructure_error=error), status)
+                    self.assertEqual((result["primary_outcome"], result["task_success"], result["normalized_score"]),
+                                     (outcome, success, score))
+                    self.assertEqual((result["score_basis"], result["success_authority"]),
+                                     ("native_terminal_verdict", "native_terminal_verdict"))
+                    self.assertEqual(result["native_evaluation_snapshot"], {})     # nothing recorded is invented
+                    self.assertEqual(result["termination_authority"], "robocasa_environment")
+                    # Re-reading the stored summary keeps the same verdict.
+                    again = reconcile_summary(dict(result, status=status))
+                    self.assertEqual((again["primary_outcome"], again["task_success"]), (outcome, success))
+
+    def test_a_recorded_evaluation_keeps_deciding(self):
+        agreeing = classify_episode_result(self.summary(True, task_success=True, normalized_score=1.0,
+                                                        valid_episode=True, success_authority="evaluator"), "completed")
+        self.assertEqual((agreeing["primary_outcome"], agreeing["success_authority"]), ("scored_success", "evaluator"))
+        self.assertNotIn("score_basis", agreeing)
+        disagreeing = classify_episode_result(self.summary(True, task_success=False, normalized_score=0.0,
+                                                           valid_episode=True), "completed")
+        self.assertEqual(disagreeing["primary_outcome"], "unscored_evaluation")
+
+    def test_a_relay_closure_not_confirmed_at_the_terminal_is_an_infrastructure_failure(self):
+        # Fail closed: the compliant condition's boundary did not hold after the terminal, whatever the verdict.
+        for status in ("close_failed", "no_relay"):
+            with self.subTest(status=status):
+                result = classify_episode_result(self.summary(
+                    True, model_admission=dict(status=status), task_success=True, normalized_score=1.0,
+                    valid_episode=True, infrastructure_error="model_admission_not_closed: " + status), "completed")
+                self.assertEqual((result["primary_outcome"], result["scored_episode"], result["task_success"],
+                                  result["normalized_score"]), ("unscored_infrastructure", False, None, None))
+                self.assertEqual(reconcile_summary(dict(result, status="completed"))["primary_outcome"],
+                                 "unscored_infrastructure")
+        closed = classify_episode_result(self.summary(True, model_admission=dict(
+            reason="native_episode_ended", cancelled_calls=0, status="closed", refused_requests=2)), "completed")
+        self.assertEqual(closed["primary_outcome"], "scored_success")
+
+    def test_no_verdict_or_a_mismatched_verdict_changes_nothing(self):
+        cases = (dict(native_verdict=None), dict(native_verdict=dict(success=False, score_scale="binary")),
+                 dict(native_verdict=dict(success=True, score_scale="process")),
+                 dict(native_episode=dict(ended=False, native_action_count=3, native_step_limit=None)))
+        for changes in cases:
+            with self.subTest(changes=changes):
+                result = classify_episode_result(self.summary(True, **changes), "completed")
+                self.assertIn(result["primary_outcome"], {"unscored_evaluation", "unscored_interrupted"})
+                self.assertNotIn("score_basis", result)
 
 class HistoricalScoringReconciliationChecks(unittest.TestCase):
     def historical(self, reason="official_no_action_progress_timeout", **changes):

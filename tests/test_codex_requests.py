@@ -311,6 +311,252 @@ class NativeRequestsTest(unittest.TestCase):
             finally:
                 self.session.model_proxy = None
 
+    def fixture_provider(self):
+        config = self.root/'fixture-config'
+        config.mkdir(exist_ok=True)
+        (config/'config.toml').write_text('model_provider = "fixture"\n[model_providers.fixture]\nname = "fixture"\nbase_url = "http://127.0.0.1:1"\n')
+
+    def configure_model(self, **model):
+        self.session.config = self.session.config.with_overrides({'model': model})
+
+    def test_configured_completion_budget_reaches_relay_and_ledger(self):
+        self.fixture_provider()
+        for previous, remaining in (({}, 100), (dict(limit=100, completed_calls=30, http_attempt_count=31), 70)):
+            with self.subTest(previous=previous):
+                self.configure_model(max_completed_responses=100)
+                if previous:
+                    self.store.set_state('runtime', 'model_requests', dict(previous, counting=MODEL_COMPLETION_COUNTING))
+                with mock.patch('auriga.cortex.session.codex.ModelRequestProxy',
+                                side_effect=RuntimeError('proxy-construction-reached')) as constructor:
+                    with self.assertRaisesRegex(RuntimeError, 'proxy-construction-reached'):
+                        self.session._prepare()
+                self.assertEqual(constructor.call_args.kwargs['max_requests'], remaining)
+                self.session.model_proxy = SimpleNamespace(request_count=1, attempt_count=1, transport_blocked=False,
+                    blocked_error=None, transport_recovery_summary=dict(policy=None, rounds=0))
+                try:
+                    constructor.call_args.kwargs['on_event']({'kind': 'fixture'})
+                    state = self.store.read_state('runtime', 'model_requests')
+                    self.assertEqual((state['limit'], state['completed_calls']), (100, 100 - remaining + 1))
+                finally:
+                    self.session.model_proxy = None
+
+    def test_resume_refuses_ledger_started_under_another_completion_budget(self):
+        self.fixture_provider()
+        # A ledger without a recorded limit was started under the historical fixed budget of 180.
+        for recorded, configured in (({'limit': 180}, 100), ({}, 100), ({'limit': 100}, 180), ({'limit': 7}, 8)):
+            with self.subTest(recorded=recorded, configured=configured):
+                self.configure_model(max_completed_responses=configured)
+                self.store.set_state('runtime', 'model_requests', dict(recorded, completed_calls=3,
+                                     http_attempt_count=3, counting=MODEL_COMPLETION_COUNTING))
+                with mock.patch('auriga.cortex.session.codex.ModelRequestProxy') as constructor:
+                    with self.assertRaisesRegex(ValueError, '^resume_model_budget_limit_changed'):
+                        self.session._prepare()
+                    constructor.assert_not_called()
+
+    def test_configured_model_aliases_reach_the_relay(self):
+        self.fixture_provider()
+        for entries, expected in (([], {}), (['gpt-6-astra=gpt-6.2-astra'], {'gpt-6-astra': 'gpt-6.2-astra'})):
+            with self.subTest(entries=entries):
+                self.configure_model(request_model_aliases=entries)
+                with mock.patch('auriga.cortex.session.codex.ModelRequestProxy',
+                                side_effect=RuntimeError('proxy-construction-reached')) as constructor:
+                    with self.assertRaisesRegex(RuntimeError, 'proxy-construction-reached'):
+                        self.session._prepare()
+                self.assertEqual(constructor.call_args.kwargs['model_aliases'], expected)
+
+    def test_http_503_switch_reaches_the_relay(self):
+        self.fixture_provider()
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled):
+                self.configure_model(http_503_provider_unavailable=enabled)
+                with mock.patch('auriga.cortex.session.codex.ModelRequestProxy',
+                                side_effect=RuntimeError('proxy-construction-reached')) as constructor:
+                    with self.assertRaisesRegex(RuntimeError, 'proxy-construction-reached'):
+                        self.session._prepare()
+                self.assertIs(constructor.call_args.kwargs['http_503_provider_unavailable'], enabled)
+
+    def test_backend_relay_options_reach_the_relay(self):
+        from auriga.robot.backends.factory import model_relay_options
+        off = dict(transport_evidence=False, pinned_status_retry=False)
+        on = dict(transport_evidence=True, pinned_status_retry=True)
+        # Only the RoboColiseum backend declares its relay semantics; RoboDojo and RoboCasa keep the default relay.
+        self.assertEqual({environment: model_relay_options(environment)
+                          for environment in ('robodojo', 'robocasa', 'robocoliseum', 'unregistered')},
+                         dict(robodojo=off, robocasa=off, robocoliseum=on, unregistered=off))
+        self.assertEqual(self.session.relay_options, off)
+        self.fixture_provider()
+        for options in (off, on):
+            with self.subTest(options=options):
+                self.session.relay_options = options
+                with mock.patch('auriga.cortex.session.codex.ModelRequestProxy',
+                                side_effect=RuntimeError('proxy-construction-reached')) as constructor:
+                    with self.assertRaisesRegex(RuntimeError, 'proxy-construction-reached'):
+                        self.session._prepare()
+                kwargs = constructor.call_args.kwargs
+                self.assertEqual(dict(transport_evidence=kwargs['transport_evidence'],
+                                      pinned_status_retry=kwargs['pinned_status_retry']), options)
+                self.assertIsNone(kwargs['route_failover'])
+
+    def test_codex_relay_forwards_aliased_model_on_its_actual_path(self):
+        import wire_golden_fixture as golden
+        upstream = golden.Upstream()
+        self.addCleanup(upstream.close)
+        config = self.root/'fixture-config'
+        config.mkdir()
+        (config/'config.toml').write_text('model_provider = "fixture"\n[model_providers.fixture]\nname = "fixture"\n'
+                                          f'base_url = "{upstream.url}"\n')
+        self.configure_model(name='gpt-6-astra', request_model_aliases=['gpt-6-astra=gpt-6.2-astra'])
+        self.session._prepare()
+        proxy = self.session.model_proxy
+        golden.call(proxy, data=golden.body(dict(model='gpt-6-astra', stream=True, input=[])))
+        golden.call(proxy, '/responses/compact', golden.body(dict(model='gpt-6-astra', input=[])))
+        self.assertEqual([(item['path'], json.loads(item['body'])['model']) for item in upstream.requests],
+                         [('/v1/responses', 'gpt-6.2-astra'), ('/v1/responses/compact', 'gpt-6.2-astra')])
+        # Relay events reach the Store on the relay's callback thread.
+        deadline = time.monotonic() + 5
+        while (len(self.store.events_by_type(['model.model_call_finished'])) < 2
+               and time.monotonic() < deadline):
+            time.sleep(.01)
+        started = [event['payload'] for event in self.store.events_by_type(['model.model_request_started'])]
+        self.assertEqual([(event['requested_model'], event['model_alias_to']) for event in started],
+                         [('gpt-6-astra', 'gpt-6.2-astra')] * 2)
+        self.assertEqual(self.store.read_state('runtime', 'model_requests')['served_models'], {'gpt-fixture-served': 2})
+
+    def test_resume_with_configured_budget_used_up_stops_before_relay(self):
+        self.fixture_provider()
+        self.configure_model(max_completed_responses=7)
+        self.store.set_state('runtime', 'model_requests', dict(limit=7, completed_calls=7, http_attempt_count=9,
+                                                               counting=MODEL_COMPLETION_COUNTING))
+        with mock.patch('auriga.cortex.session.codex.ModelRequestProxy') as constructor:
+            with self.assertRaisesRegex(ValueError, '^episode_model_request_limit_exhausted$'):
+                self.session._prepare()
+            constructor.assert_not_called()
+
+    def test_resume_uses_frozen_finite_or_unlimited_completion_budget(self):
+        self.fixture_provider()
+        for limit, used, remaining in ((7, 5, 2), (None, 181, None)):
+            with self.subTest(limit=limit):
+                self.session.config = self.session.config.with_overrides(
+                    {'model': {'max_completed_responses': limit}})
+                self.store.set_state('runtime', 'model_requests', dict(
+                    limit=limit, completed_calls=used, http_attempt_count=used + 2,
+                    counting=MODEL_COMPLETION_COUNTING))
+                with mock.patch('auriga.cortex.session.codex.ModelRequestProxy',
+                                side_effect=RuntimeError('proxy-construction-reached')) as constructor:
+                    with self.assertRaisesRegex(RuntimeError, 'proxy-construction-reached'):
+                        self.session._prepare()
+                self.assertEqual(constructor.call_args.kwargs['max_requests'], remaining)
+                self.session.model_proxy = SimpleNamespace(request_count=1, attempt_count=2,
+                    transport_blocked=False, blocked_error=None,
+                    transport_recovery_summary=dict(policy=None, rounds=0))
+                try:
+                    constructor.call_args.kwargs['on_event']({'kind': 'fixture'})
+                    state = self.store.read_state('runtime', 'model_requests')
+                    self.assertEqual(state['limit'], limit)
+                    self.assertEqual(state['completed_calls'], used + 1)
+                    self.assertEqual(state['http_attempt_count'], used + 4)
+                finally:
+                    self.session.model_proxy = None
+
+    def test_resume_rejects_budget_changes_including_legacy_and_null_limits(self):
+        self.fixture_provider()
+        for previous_limit, configured in (({}, None), ({'limit': 180}, None),
+                ({'limit': None}, 180), ({'limit': 7}, 8)):
+            with self.subTest(previous=previous_limit, configured=configured):
+                self.session.config = self.session.config.with_overrides(
+                    {'model': {'max_completed_responses': configured}})
+                self.store.set_state('runtime', 'model_requests', dict(previous_limit,
+                    completed_calls=0, http_attempt_count=0, counting=MODEL_COMPLETION_COUNTING))
+                with mock.patch('auriga.cortex.session.codex.ModelRequestProxy') as constructor:
+                    with self.assertRaisesRegex(ValueError, 'resume_model_budget_limit_changed'):
+                        self.session._prepare()
+                    constructor.assert_not_called()
+
+    def test_zero_call_run_freezes_budget_before_proxy_start(self):
+        self.fixture_provider()
+        self.session.config = self.session.config.with_overrides(
+            {'model': {'max_completed_responses': None}})
+        with mock.patch('auriga.cortex.session.codex.ModelRequestProxy',
+                        side_effect=RuntimeError('proxy-construction-reached')):
+            with self.assertRaisesRegex(RuntimeError, 'proxy-construction-reached'):
+                self.session._prepare()
+        state = self.store.read_state('runtime', 'model_requests')
+        self.assertIsNone(state['limit'])
+        self.assertEqual(state['completed_calls'], 0)
+        self.assertEqual(state['transport_recovery']['policy'],
+                         self.session.config.model.transport_recovery.to_dict())
+        self.session.config = self.session.config.with_overrides(
+            {'model': {'max_completed_responses': 180}})
+        with self.assertRaisesRegex(ValueError, 'resume_model_budget_limit_changed'):
+            self.session._prepare()
+
+    def test_zero_call_robodojo_run_records_its_finite_budget_with_the_first_request(self):
+        from auriga.robot.backends.factory import model_budget_frozen_before_requests
+        # Only RoboColiseum declares the pre-request ledger; RoboDojo and RoboCasa keep the a74e905 semantics.
+        self.assertEqual({environment: model_budget_frozen_before_requests(environment)
+                          for environment in ('robodojo', 'robocasa', 'robocoliseum', 'unregistered')},
+                         dict(robodojo=False, robocasa=False, robocoliseum=True, unregistered=False))
+        self.assertEqual(self.session.config.backend.environment, 'robodojo')
+        self.assertIs(self.session.budget_frozen_before_requests, False)
+        self.fixture_provider()
+        # A run that made no call has no ledger: it resumes under the configured budget, and its summary records
+        # model_requests None (report model_completions None, not 0).
+        for limit in (100, 7):
+            with self.subTest(limit=limit):
+                self.configure_model(max_completed_responses=limit)
+                with mock.patch('auriga.cortex.session.codex.ModelRequestProxy',
+                                side_effect=RuntimeError('proxy-construction-reached')) as constructor:
+                    with self.assertRaisesRegex(RuntimeError, 'proxy-construction-reached'):
+                        self.session._prepare()
+                self.assertEqual(constructor.call_args.kwargs['max_requests'], limit)
+                self.assertIsNone(self.store.read_state('runtime', 'model_requests'))
+
+    def test_a_backend_declaring_it_freezes_a_finite_budget_before_the_first_request(self):
+        session = CodexSession(self.root / 'robocoliseum', self.store, lambda value: {},
+                               config=Config.from_dict({'backend': {'environment': 'robocoliseum'},
+                                                        'model': {'codex_home': str(self.root / 'fixture-config')}}))
+        try:
+            self.check_budget_frozen_before_requests(session)
+        finally:
+            session.close()                 # before tearDown closes the shared Store
+
+    def check_budget_frozen_before_requests(self, session):
+        self.assertIs(session.budget_frozen_before_requests, True)
+        self.fixture_provider()
+        session.config = session.config.with_overrides({'model': {'max_completed_responses': 100}})
+        with mock.patch('auriga.cortex.session.codex.ModelRequestProxy',
+                        side_effect=RuntimeError('proxy-construction-reached')):
+            with self.assertRaisesRegex(RuntimeError, 'proxy-construction-reached'):
+                session._prepare()
+        state = self.store.read_state('runtime', 'model_requests')
+        self.assertEqual((state['limit'], state['completed_calls'], state['http_attempt_count'], state['counting']),
+                         (100, 0, 0, MODEL_COMPLETION_COUNTING))
+        self.assertEqual(state['transport_recovery']['policy'], session.config.model.transport_recovery.to_dict())
+        session.config = session.config.with_overrides({'model': {'max_completed_responses': 7}})
+        with mock.patch('auriga.cortex.session.codex.ModelRequestProxy') as constructor:
+            with self.assertRaisesRegex(ValueError, 'resume_model_budget_limit_changed'):
+                session._prepare()
+            constructor.assert_not_called()
+
+    def test_live_relay_is_built_from_the_shared_proxy_arguments(self):
+        self.fixture_provider()
+        with mock.patch('auriga.cortex.session.codex.ModelRequestProxy',
+                        side_effect=RuntimeError('proxy-construction-reached')) as constructor:
+            with self.assertRaisesRegex(RuntimeError, 'proxy-construction-reached'):
+                self.session._prepare()
+        live = constructor.call_args.kwargs
+        shared = self.session._model_proxy_arguments(
+            remaining=live['max_requests'], recovery=live['transport_recovery'], on_event=live['on_event'],
+            upstream_auth_headers=live['upstream_auth_headers'], route_failover=live['route_failover'],
+            metrics_path=live['metrics_path'])
+        self.assertEqual(set(shared), set(live))
+        self.assertEqual({key: value for key, value in shared.items() if key != 'on_limit'},
+                         {key: value for key, value in live.items() if key != 'on_limit'})
+        self.assertEqual(live['metrics_path'].parent, self.session.private)
+        self.session.model_limit_reached.clear()
+        shared['on_limit']({})
+        self.assertTrue(self.session.model_limit_reached.is_set())
+
     def wait_pending(self,message):
         identifier = self.session._request_id(message)
         deadline = time.monotonic()+2

@@ -3,7 +3,7 @@ from copy import deepcopy
 from functools import partial
 
 from ...perception.depth.depth_runtime import DEPTH_KINDS, DEPTH_TOOLS
-from ...core.observation_policy import DEVELOPMENT_TOOLS, allows_depth, has_calibration
+from ...core.observation_policy import DEVELOPMENT_TOOLS, allows_depth, compliance_profile, has_calibration
 from . import handlers
 from .definitions import public_definitions
 from .output_contracts import CONTRACTS, ENVELOPE, UNCONSTRAINED
@@ -131,6 +131,16 @@ def create_registry(extra_specs=(), *, runtime=None):
         observe3d = (*observe3d, obs3d_action_overlay(runtime))
     pose_skill = pose_skill_enabled(runtime)
     config = getattr(runtime, 'config', None)
+    # backend.environment='robocoliseum' selects the RoboColiseum contracts. They also build from a bare Config (the
+    # gateway cli.py disabled_tools check passes one), so the backend is read from runtime.config or the runtime itself.
+    backend_config = getattr(runtime, 'config', runtime)
+    environment = getattr(getattr(backend_config, 'backend', None), 'environment', None)
+    robocoliseum = environment == 'robocoliseum'
+    # Robots that report their own calibrated frames get the per-robot-frame geometry/depth texts.
+    from ...robot.backends.factory import per_robot_frames as backend_per_robot_frames
+    per_robot_frames = backend_per_robot_frames(environment)
+    # Under a compliance profile operation memory is the episode's own (no memory across episodes).
+    episode_memory = compliance_profile(config) is not None
     if hasattr(config, 'wall_oss'):
         from ...cortex.context.delegation_gate import monitor_steps, published_budget
         gate, budget = config.wall_oss.gate, published_budget(config.wall_oss)
@@ -141,10 +151,13 @@ def create_registry(extra_specs=(), *, runtime=None):
     definitions = {item['name']: item for item in (public_definitions(vggt_height=selected or False, object_table=object_table,
                                                                       scene3d=scene3d, observe3d=observe3d,
                                                                       pose_skill=pose_skill, wall_oss_gate=gate,
-                                                                      wall_oss_call_budget=budget, wall_oss_monitor=monitor)
+                                                                      wall_oss_call_budget=budget, wall_oss_monitor=monitor,
+                                                                      episode_memory=episode_memory,
+                                                                      per_robot_frames=per_robot_frames)
                    if (selected or object_table or scene3d or any(observe3d))
                    else public_definitions(pose_skill=pose_skill, wall_oss_gate=gate, wall_oss_call_budget=budget,
-                                           wall_oss_monitor=monitor))}
+                                           wall_oss_monitor=monitor, episode_memory=episode_memory,
+                                           per_robot_frames=per_robot_frames))}
     effects = dict(robot_action=action_effect, robot_wait='physical', robot_policy_step='physical',
         robot_policy_delegate='physical',
         program_run='physical', task_plan=plan_effect, operation_memory=memory_effect,
@@ -154,8 +167,28 @@ def create_registry(extra_specs=(), *, runtime=None):
         robot_contact_overlay=True, robot_action_status=True, robot_capabilities=True, history_list_actions=True,
         history_view_observation=True, history_read_trace=True, program_status=True, vision_compare=True,
         pose_plan=True)
+    extra_specs = tuple(extra_specs)
+    # The selected backend's own implementations of built-in names, bound to this runtime (RoboColiseum: its native
+    # robot_action); each declares ToolSpec.replaces_builtin. tool_specs plugins (RoboCasa's robot_action) are bound
+    # by their caller.
+    backend_specs = _robocoliseum_replacements(runtime) if robocoliseum else ()
+    if any(spec.replaces_builtin is not True for spec in backend_specs):
+        raise ValueError('backend_tool_must_replace_builtin')
+    # A spec declaring ToolSpec.replaces_builtin takes over that built-in's name; the built-in is not registered. A
+    # backend implementation keeps the built-in's catalog position; a tool_specs plugin registers in its own
+    # tool_specs position, after the built-ins.
+    in_place = {spec.name: spec for spec in backend_specs}
+    replaced = {spec.name for spec in (*backend_specs, *extra_specs) if getattr(spec, 'replaces_builtin', False) is True}
+    if replaced - definitions.keys():
+        raise ValueError('replaces_unknown_builtin:' + ','.join(sorted(replaced - definitions.keys())))
     specs = []
     for name, definition in definitions.items():
+        if name in replaced:
+            if name in in_place:
+                specs.append(in_place[name])
+            continue
+        if robocoliseum:
+            definition = _robocoliseum_definition(name, definition, backend_config)
         roles = {'actor', 'program', 'trusted_legacy'}
         if name in {'program_run', 'program_status', 'robot_policy_step', 'robot_policy_delegate'}:
             roles.remove('program')
@@ -167,4 +200,69 @@ def create_registry(extra_specs=(), *, runtime=None):
             effects.get(name, 'read'), partial(unavailable, name), legacy_schema,
             api_version='1.1' if name == 'robot_action' else '1.0',
             output_schemas=output_schemas(name), parallel=parallel.get(name, False)))
+    if robocoliseum:
+        specs = _robocoliseum_specs(specs, runtime, backend_config)
     return ToolRegistry([*specs, *extra_specs])
+
+
+def _robocoliseum_replacements(runtime):
+    """backend.environment='robocoliseum': its implementation of the built-in robot_action (native G2 commands)."""
+    from ..actions.robocoliseum import make_tool
+    return (make_tool(runtime),)
+
+
+def _robocoliseum_definition(name, definition, config):
+    """backend.environment='robocoliseum': the G2 contract of a built-in declaration it keeps."""
+    if name == 'robot_wait':
+        from ...robot.backends.robocoliseum.wait_contract import wait_definition
+        definition = wait_definition(config)
+    if name == 'robot_information':
+        definition = deepcopy(definition)
+        definition['inputSchema']['properties']['section']['enum'] = ['default', 'kinematics', 'control', 'all', 'calibration']
+        definition['inputSchema']['properties'].pop('resource_id', None)
+        definition['inputSchema']['examples'] = [{}, {'section': 'calibration'}, {'section': 'kinematics'}]
+        definition['description'] = ('Read G2 robot-only kinematics and native command conventions without moving. '
+            'default supplies the IK URDF and interface conventions; kinematics supplies its parsed joint tree; '
+            'control supplies units and solver objective; all repeats the full reference. calibration reads the latest '
+            'formal camera calibration, preserving unavailable cameras. This IK-only URDF does not provide calibrated '
+            'gripper/scoop contact offsets or task-object collision geometry. Omit robot_id for the current robot.')
+    if any(getattr(config.robocoliseum, key, False) for key in ('tcp_contract', 'urdf_on_request', 'geometry_contract')):
+        from ...robot.backends.robocoliseum.base_contract import rewrite_definition
+        definition = rewrite_definition(name, definition, config)
+    return definition
+
+
+def _robocoliseum_specs(specs, runtime, config):
+    """backend.environment='robocoliseum': the tools it publishes after the built-ins, in this order."""
+    from ...perception.depth.segmented_surface import make_tool
+    specs = [spec for spec in specs if spec.definition['name'] != 'object_table']
+    specs.append(make_tool(runtime))
+    rc = getattr(config, 'robocoliseum', None)
+    if getattr(rc, 'contact_geometry', 'off') != 'off':
+        from ...robot.backends.robocoliseum.contact_geometry import adjust_specs  # robocoliseum.contact_geometry
+        specs = adjust_specs(specs, runtime)
+    if getattr(rc, 'stage_clock', False):  # robocoliseum.stage_clock: stage_mark tool
+        specs.append(_stage_mark_spec(runtime, rc))
+    if getattr(rc, 'insert_primitive', False):  # robocoliseum.insert_primitive: robot_insert tool
+        from ..actions.robocoliseum_insert import make_tool as make_insert_tool
+        specs.append(make_insert_tool(runtime))
+    if getattr(rc, 'pour_primitive', False):  # robocoliseum.pour_primitive: robocoliseum_pour tool
+        from ..actions.robocoliseum_pour import make_tool as make_pour_tool
+        specs.append(make_pour_tool(runtime))
+    if getattr(rc, 'chassis_control', False):  # robocoliseum.chassis_control: robot_base_move tool (wbc robot)
+        from ..actions.robocoliseum_base_move import make_tool as make_base_move_tool
+        specs.append(make_base_move_tool(runtime))
+    return specs
+
+
+def _stage_mark_spec(runtime, rc):
+    from ...core.tool_output import ToolOutput
+    from ...robot.backends.robocoliseum.stage_clock import tool_definition
+
+    def invoke(context, arguments, correlation):
+        mark = getattr(runtime, 'stage_mark', None)
+        if not callable(mark):
+            raise ValueError('stage_mark_requires_stage_clock_harness')
+        return ToolOutput(mark(arguments, correlation), projection='owner_record').response()
+    return ToolSpec(tool_definition(rc.stage_step_limits), invoke, frozenset({'actor', 'program', 'trusted_legacy'}),
+                    'record', output_schemas=dict(data=deepcopy(ENVELOPE)))

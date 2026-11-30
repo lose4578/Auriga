@@ -1,6 +1,7 @@
 """Profile-aware actor boundary: robot calibration is public; task truth is not."""
 
 from copy import deepcopy
+import math
 
 from .contracts import finite_vector
 
@@ -15,7 +16,8 @@ DEVELOPMENT_TOOLS = {"geometry_query"}
 CALIBRATION_FIELDS = {"camera_calibration", "camera_pose_sample", "camera_poses", "calibration_ref",
                       "pose_sample_ref", "K", "T_world_camera", "T_link_camera", "T_world_link",
                       "T_world_base", "robot_model", "robot_model_ref"}
-DEPTH_STORAGE_FIELDS = {"depth_path", "depth_ref", "depth_kind", "depth_unit", "depth_clip_m", "depth_shape"}
+DEPTH_STORAGE_FIELDS = {"depth_path", "depth_ref", "depth_kind", "depth_unit", "depth_clip_m", "depth_shape",
+                        "depth_available", "depth_unavailable_reason"}
 DEPTH_DERIVED_FIELDS = {"depth_derived", "depth_feedback"}
 PERMITTED_DEPTH_FIELDS = DEPTH_STORAGE_FIELDS | DEPTH_DERIVED_FIELDS
 DEPTH_FIELDS = PERMITTED_DEPTH_FIELDS | {"depth", "approximate_depth", "distance_to_image_plane",
@@ -24,6 +26,18 @@ DEPTH_FIELDS = PERMITTED_DEPTH_FIELDS | {"depth", "approximate_depth", "distance
 PRIVILEGED_FIELDS = {"native_usd_pose_diagnostic", "object_poses", "scene_truth",
                      "reward", "score", "task_state", "scene_graph", "planning_diagnostics",
                      "contact_forces", "contact_points", "object_contacts", "evaluator_state"}
+# Native evaluator outputs: success flags and success predicates, task progress, the terminal verdict and the step it
+# was reached at, its semantics, and reward. Under a compliant condition (robocasa.compliance) none of these keys may
+# appear at any depth in what the actor or its programs read (reject_evaluator_fields); unlike PRIVILEGED_FIELDS the
+# list includes "success", which the parity condition's receipts still carry inside task_progress.
+EVALUATOR_FIELDS = frozenset({"task_progress", "success", "task_success", "success_criteria", "terminated",
+                              "robocasa_terminated", "first_success_step", "success_step", "native_success",
+                              "success_semantics", "reward"})
+# The one error a rejected value raises; it names no field, so the refusal itself carries no evaluator detail.
+EVALUATOR_FIELD_ERROR = "evaluator_field_not_permitted_for_actor"
+# The fail-closed profiles of core/config.py ROBOCASA_COMPLIANCE_PROFILES other than "none" (this module imports no
+# configuration code; test_config checks the two agree).
+COMPLIANCE_PROFILES = ("policy_observations_v2",)
 
 
 def has_calibration(profile):
@@ -40,6 +54,78 @@ def actor_policy(profile=ACTOR_PROFILE):
     if allows_depth(profile):
         return DEPTH_ACTOR_POLICY
     return ACTOR_POLICY if has_calibration(profile) else LEGACY_ACTOR_POLICY
+
+
+# What a backend's read-only queries can disclose beyond the profile's formal observations: world points computed
+# from rendered depth ('world_map') and task predicates ('privileged_task'). The backend class declares which of its
+# queries disclose what (RobotBackend.query_disclosure, read through robot/backends/factory.py backend_class); the
+# capabilities say which queries a run declares (capabilities.backend_queries).
+DISCLOSURE_KINDS = ("world_map", "privileged_task")
+
+
+def actor_information_disclosure(capabilities, query_disclosure=None):
+    """The declared queries behind run_actor_policy, grouped by what the backend declares they disclose
+    (``query_disclosure``: {query name: a DISCLOSURE_KINDS value}, in the backend's order; a query it does not name
+    discloses nothing more). None for a backend that declares no environment and queries."""
+    declared = dict(query_disclosure or {})
+    unknown = set(declared.values()) - set(DISCLOSURE_KINDS)
+    if unknown:
+        raise ValueError("unknown_query_disclosure:" + ",".join(sorted(map(str, unknown))))
+    if not isinstance(capabilities, dict) or not isinstance(capabilities.get("environment"), str):
+        return None
+    queries = capabilities.get("backend_queries")
+    if not isinstance(queries, (list, tuple)):
+        return None
+
+    def named(kind):
+        return [name for name, value in declared.items() if value == kind and name in queries]
+    return dict(privileged_task_queries=named("privileged_task"), world_map_queries=named("world_map"))
+
+
+def run_actor_policy(profile=ACTOR_PROFILE, capabilities=None, query_disclosure=None):
+    """The actor_information_policy a run records. A backend that declares its own queries (capabilities.environment
+    and backend_queries) gets a label naming its environment and what those queries disclose by the backend's
+    ``query_disclosure`` (e.g. robocasa-rgb-proprio-world-map-privileged-task-predicates-v1); every other run keeps
+    actor_policy(profile)."""
+    base = actor_policy(profile)
+    disclosure = actor_information_disclosure(capabilities, query_disclosure)
+    if disclosure is None:
+        return base
+    return (f"{capabilities['environment']}-{'calibrated-' if has_calibration(profile) else ''}rgb-proprio"
+            f"{'-depth' if allows_depth(profile) else ''}{'-world-map' if disclosure['world_map_queries'] else ''}"
+            f"-{'privileged-task-predicates' if disclosure['privileged_task_queries'] else 'no-task-truth'}-v1")
+
+
+def compliance_profile(config):
+    """The fail-closed information profile the run's condition declares (``robocasa.compliance``, one of
+    ``COMPLIANCE_PROFILES``), or None: every other condition, including the RoboCasa parity condition and RoboDojo.
+    Tolerates configuration objects without the section (older snapshots, test doubles)."""
+    value = getattr(getattr(config, "robocasa", None), "compliance", None)
+    return value if value in COMPLIANCE_PROFILES else None
+
+
+def evaluator_field_path(value, fields=EVALUATOR_FIELDS):
+    """Keys and list indices leading to the first mapping key in ``fields`` at any depth of ``value`` (a tuple), or
+    None when there is none. Only keys are inspected: a string value such as a stage reason is never a field."""
+    stack = [((), value)]
+    while stack:
+        path, item = stack.pop()
+        if isinstance(item, dict):
+            for key in item:
+                if key in fields:
+                    return path + (key,)
+            stack.extend((path + (key,), part) for key, part in reversed(list(item.items())))
+        elif isinstance(item, (list, tuple)):
+            stack.extend((path + (index,), part) for index, part in reversed(list(enumerate(item))))
+    return None
+
+
+def reject_evaluator_fields(value, fields=EVALUATOR_FIELDS):
+    """Raise ``ValueError(EVALUATOR_FIELD_ERROR)`` when ``value`` carries a key of ``fields`` (default
+    ``EVALUATOR_FIELDS``) at any depth (``evaluator_field_path``); return None otherwise. Callers record where the
+    field was in observer evidence; the error itself names nothing."""
+    if evaluator_field_path(value, fields) is not None:
+        raise ValueError(EVALUATOR_FIELD_ERROR)
 
 
 def reject_privileged(value, profile=ACTOR_PROFILE, *, stage_ids=None):
@@ -129,11 +215,44 @@ def actor_robot_state(value, profile=ACTOR_PROFILE):
             raise ValueError("non_actor_robot_state_field")
         return deepcopy(item)
 
-    result = fields(value, ("arms", "frame_id", "tcp_config_id", "sim_step", "step_domain", "data_origin", "source_kind"))
+    result = fields(value, ("arms", "mobile_base", "torso", "frame_id", "tcp_config_id", "sim_step", "step_domain",
+                            "data_origin", "source_kind", "waist", "head", "chassis", "capture_id"))
+    if "mobile_base" in result:
+        # Measured pose of a mobile manipulator's base (RoboCasa PandaOmron) in the state frame; fixed-base
+        # robots omit it. Never an object, fixture or map pose.
+        base = fields(result["mobile_base"], ("position_m", "quaternion_xyzw", "frame_id", "source_kind"))
+        finite_vector(base.get("position_m"), 3, "position_m")
+        finite_vector(base.get("quaternion_xyzw"), 4, "quaternion_xyzw")
+        result["mobile_base"] = base
+    if "torso" in result:
+        # Measured lift height of a prismatic torso joint (RoboCasa PandaOmron), metres along the joint axis.
+        torso = fields(result["torso"], ("height_m", "joint_names", "source_kind"))
+        finite_vector([torso.get("height_m")], 1, "torso_height_m")
+        if profile == LEGACY_ACTOR_PROFILE:
+            torso.pop("joint_names", None)
+        result["torso"] = torso
+    for name, size in (("waist", 5), ("head", 3), ("chassis", 3)):
+        if name in result:
+            allowed = ("q_rad", "joint_names", "source_kind", "pose_xyyaw")
+            if name == 'chassis':
+                allowed += ('reference_frame', 'measured_odometry_available')
+            else:
+                allowed += ('units',)  # Season II robots with a prismatic waist joint (per-joint 'rad'/'m')
+            group = fields(result[name], allowed)
+            if 'measured_odometry_available' in group and type(group['measured_odometry_available']) is not bool:
+                raise ValueError('invalid_chassis_measurement_availability')
+            measurement = "pose_xyyaw" if name == "chassis" else "q_rad"
+            if name != "chassis" and isinstance(group.get("joint_names"), list) and group["joint_names"]:
+                size = len(group["joint_names"])  # the robot's own waist/head size (G2: 5 and 3)
+            if "units" in group and (not isinstance(group["units"], list) or len(group["units"]) != size
+                                     or set(group["units"]) - {"rad", "m"}):
+                raise ValueError("invalid_" + name + "_units")
+            finite_vector(group.get(measurement), size, measurement)
+            result[name] = group
     if not isinstance(result.get("arms"), dict) or set(result["arms"]) - {"left", "right"}:
         raise ValueError("invalid_actor_robot_arms")
     for name, state in result["arms"].items():
-        state = fields(state, ("joint_names", "q_rad", "qdot_rad_s", "source_kind", "ee_pose", "gripper"))
+        state = fields(state, ("joint_names", "q_rad", "qdot_rad_s", "source_kind", "ee_pose", "gripper", "pinch_point"))
         if profile == LEGACY_ACTOR_PROFILE:
             state.pop("qdot_rad_s", None)
             state.pop("joint_names", None)
@@ -145,12 +264,26 @@ def actor_robot_state(value, profile=ACTOR_PROFILE):
         finite_vector(pose.get("position_m"), 3, "position_m")
         finite_vector(pose.get("quaternion_xyzw"), 4, "quaternion_xyzw")
         state["ee_pose"] = pose
+        if "pinch_point" in state:  # robocoliseum.pinch_point: forward kinematics of the measured flange pose
+            pinch = fields(state["pinch_point"], ("position_m", "offset_local_m", "frame_id", "source_kind"))
+            finite_vector(pinch.get("position_m"), 3, "position_m")
+            finite_vector(pinch.get("offset_local_m"), 3, "offset_local_m")
+            state["pinch_point"] = pinch
         if "gripper" in state:
             gripper = fields(state["gripper"], ("goal_normalized", "goal_source_kind", "command_normalized",
-                "command_source_kind", "joint_names", "position_m", "position_source_kind", "contact_feedback", "contact_feedback_reason"))
+                "command_source_kind", "joint_names", "position_m", "position_source_kind", "opening_m",
+                "opening_source_kind", "q_rad", "contact_feedback", "contact_feedback_reason"))
             if gripper.get("contact_feedback") is not None:
                 raise ValueError("contact_truth_not_permitted_for_actor")
-            allowed = ("goal_normalized", "goal_source_kind", "command_normalized", "command_source_kind")
+            if "opening_m" in gripper:
+                # Measured distance between the jaws in metres; never a grasp, object or contact claim.
+                opening = gripper["opening_m"]
+                if type(opening) not in (int, float) or not math.isfinite(opening) or opening < 0:
+                    raise ValueError("invalid_gripper_opening_m")
+            allowed = ("goal_normalized", "goal_source_kind", "command_normalized", "command_source_kind",
+                       "opening_m", "opening_source_kind", "q_rad")
+            if "q_rad" in gripper:
+                finite_vector(gripper["q_rad"], len(gripper["q_rad"]), "gripper_q_rad")
             if has_calibration(profile):
                 allowed += ("joint_names", "position_m", "position_source_kind")
                 if "position_m" in gripper:

@@ -263,7 +263,9 @@ function showObservation(observation) {
   $('camera-select').replaceChildren(...cameras.map((camera) => {
     const option = document.createElement('option');
     option.value = camera.camera_id;
-    option.textContent = camera.camera_id + (camera.image_reconstruction ? ' · 视频重建（有损）' : '');
+    option.textContent = camera.camera_id + (camera.image_reconstruction ? ' · 视频重建（有损）'
+      : camera.image_storage?.retained === false ? ' · 图像未保留' : '')
+      + (camera.depth_storage?.retained === false ? ' · 深度未保留' : '');
     return option;
   }));
   if (cameras.some((camera) => camera.camera_id === previous)) $('camera-select').value = previous;
@@ -296,7 +298,7 @@ function showCamera() {
   }
   const observation = displayedObservation;
   $('frame-meta').textContent = observation
-    ? `${observation.observation_id} · generation ${observation.env_generation} · ${observation.step_domain || '步域未提供'} ${observation.sim_step ?? '未知'} · ${camera?.frame_id || '画面缺失'}${camera?.image_reconstruction ? ' · 视频重建（有损）' : ''}`
+    ? `${observation.observation_id} · generation ${observation.env_generation} · ${observation.step_domain || '步域未提供'} ${observation.sim_step ?? '未知'} · ${camera?.frame_id || '画面缺失'}${camera?.image_reconstruction ? ' · 视频重建（有损）' : camera?.image_storage?.retained === false ? ' · 图像未保留' : ''}${camera?.depth_storage?.retained === false ? ' · 深度未保留' : ''}`
     : '观察与媒体将按 ID 关联';
 }
 $('camera-image').onerror = () => {

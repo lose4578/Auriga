@@ -148,6 +148,17 @@ class SandboxedLaunchPlan(unittest.TestCase):
             finally:
                 launch.sandbox.close()
 
+    def test_plan_bubblewrap_reaches_the_sandbox(self):
+        import dataclasses
+        pinned = golden._executable(self.root / "host/pinned-bubblewrap/bwrap")
+        self.plan = dataclasses.replace(self.plan, bwrap=str(pinned))     # features.sandbox_bwrap
+        with planning(self.root) as host:
+            launch = self.build()
+            try:
+                self.assertEqual(launch.sandbox.command_prefix[:3], [host.tools["env"], "-i", str(pinned)])
+            finally:
+                launch.sandbox.close()
+
     def test_isolation_is_recorded(self):
         options = self.options
         with planning(self.root):

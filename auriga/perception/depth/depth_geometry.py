@@ -14,8 +14,9 @@ import numpy as np
 
 from ...core.contracts import IDENTITY, digest, validate_identity, validate_observation
 from .depth_capture import validate_depth_archive
-from ...robot.model.geometry import GeometryTools, project
-from ...robot.backends.robodojo.robodojo import TCP_CONFIG_ID
+from ...robot.model.geometry import GeometryTools, project, require_shared_reference
+from ...robot.model.arx_contract import TCP_CONFIG_ID, FRAME_ID
+from ...robot.model.embodiments import ARX_X5
 from ...robot.model.roboprobe_pose import GRASP_POINT_OFFSET_M, angles_to_quat, quat_to_matrix
 
 PROFILE = "rgbd_proprio_calibrated_v1"
@@ -24,6 +25,12 @@ KINDS = frozenset(("depth_points", "region_geometry", "grasp_candidates",
 MAX_POINTS = 4096
 APERTURE_ZERO_M = 0.000807166
 MAX_OPENING_M = 0.088807166
+
+
+def supports_arx_contact_geometry(robot_model_id, frame_id, tcp_config_id=None):
+    """Legacy observations without a model ID used the original ARX contract."""
+    return (robot_model_id in (None, ARX_X5.robot_model_id) and frame_id == FRAME_ID
+            and tcp_config_id in (None, TCP_CONFIG_ID))
 
 # The numerical owner and published tool use these same bounds/defaults.
 REQUEST_PARAMETERS = dict(
@@ -39,6 +46,9 @@ REQUEST_PARAMETERS = dict(
     seed_pixel=dict(type="array", minItems=2, maxItems=2, items=dict(type="number", minimum=0)),
     radius_px=dict(type="integer", minimum=0, maximum=4, default=1),
     depth_tolerance_m=dict(type="number", minimum=.0005, maximum=.15, default=.015),
+    # depth_points neighbourhood spread limit; a request field only under
+    # robocoliseum.geometry_contract (DepthGeometryTools.max_depth_spread_parameter).
+    max_depth_spread_m=dict(type="number", minimum=.0005, maximum=.15, default=.015),
     rgb_tolerance=dict(type="number", minimum=1., maximum=255., default=60.),
     count=dict(type="integer", minimum=1, maximum=3, default=3),
     max_opening_m=dict(type="number", minimum=.005, maximum=MAX_OPENING_M, default=MAX_OPENING_M),
@@ -52,6 +62,12 @@ REQUEST_PARAMETERS = dict(
     margin_m=dict(type="number", minimum=.002, maximum=.10, default=.01),
     yaw_deg=dict(type="number", minimum=-180, maximum=180, default=0.),
     support_gap_m=dict(type="number", minimum=.001, maximum=.02, default=.003))
+# The published frame_id of a run whose robots report different calibration frames (the backend-class fact
+# robot/backends/factory.per_robot_frames, declared by RoboColiseum: RoboDojo env_origin, G2 base_link);
+# depth_runtime.request_schema(per_robot_frames=True) publishes it instead of REQUEST_PARAMETERS["frame_id"].
+# No default: an omitted frame_id is the observation's calibrated frame, and any other value is rejected
+# (depth_requires_calibrated_reference_frame).
+PER_ROBOT_FRAME_ID = dict(type="string", enum=["env_origin", "base_link"], description="Output frame, which must match this observation's camera calibration. Omission uses that calibrated frame.")
 GRASP_FIELDS = ("count", "max_opening_m", "clearance_m", "grasp_depth_m", "approach_height_m")
 PLACE_FIELDS = ("count", "held_dimensions_m", "grasp_offset_m", "margin_m", "yaw_deg", "support_gap_m")
 
@@ -162,6 +178,10 @@ def _gripper(camera, arm):
 class DepthGeometryTools:
     """Read-only measurements. Identity, profile and source checks precede cache use."""
 
+    # robocoliseum.geometry_contract: depth_points accepts max_depth_spread_m and
+    # reports the effective radius_px/max_depth_spread_m in quality.
+    max_depth_spread_parameter = False
+
     def __init__(self, scene_store):
         self.store = scene_store
         self.geometry = GeometryTools(scene_store)
@@ -177,9 +197,11 @@ class DepthGeometryTools:
         if observation.get("observation_profile") != PROFILE:
             raise ValueError("depth_profile_required")
         camera = self.geometry.camera(request, observation_id, request["camera_id"])
-        if camera["reference_frame_id"] != "env_origin" or request.get("frame_id", "env_origin") != "env_origin":
-            raise ValueError("depth_requires_env_origin")
+        if request.get("frame_id", camera["reference_frame_id"]) != camera["reference_frame_id"]:
+            raise ValueError("depth_requires_calibrated_reference_frame")
         frame = camera["frame"]
+        if frame.get("depth_available") is False:
+            raise ValueError("depth_unavailable:" + frame["depth_unavailable_reason"])
         if frame.get("depth_kind") != "z" or frame.get("depth_unit") != "m":
             raise ValueError("depth_requires_optical_z_metres")
         metadata, content = self.store.resolve_artifact(frame.get("depth_ref"))
@@ -193,7 +215,9 @@ class DepthGeometryTools:
         return camera
 
     @staticmethod
-    def _sample(camera, pixel, radius=1, tolerance=.015):
+    def _sample(camera, pixel, radius=1, tolerance=None):
+        if tolerance is None:
+            tolerance = REQUEST_PARAMETERS["max_depth_spread_m"]["default"]
         px, py = np.rint(pixel).astype(int)
         depth, valid = camera["depth"], camera["valid"]
         if not valid[py, px]:
@@ -212,10 +236,11 @@ class DepthGeometryTools:
         if not isinstance(pixels, list) or not 1 <= len(pixels) <= 16:
             raise ValueError("depth_points_requires_1_to_16_pixels")
         radius = _parameter(request, "radius_px")
+        spread = _parameter(request, "max_depth_spread_m") if self.max_depth_spread_parameter else None
         rows = []
         for value in pixels:
             pixel = _pixel(value, camera)
-            z, quality = self._sample(camera, pixel, radius)
+            z, quality = self._sample(camera, pixel, radius, spread)
             row = {"pixel": pixel.tolist(), "point_m": None, "depth_m": z,
                    "status": "uncertain" if z is None else "supported", "quality": quality}
             if z is not None:
@@ -223,7 +248,10 @@ class DepthGeometryTools:
             rows.append(row)
         accepted = sum(row["point_m"] is not None for row in rows)
         status = "supported" if accepted == len(rows) else "partial" if accepted else "uncertain"
-        return {"points": rows}, {"accepted": accepted, "requested": len(rows)}, status
+        quality = {"accepted": accepted, "requested": len(rows)}
+        if self.max_depth_spread_parameter:
+            quality.update(radius_px=radius, max_depth_spread_m=spread)
+        return {"points": rows}, quality, status
 
     def _region(self, request, camera):
         x, y, w, h = _roi(request.get("roi"), camera)
@@ -282,9 +310,9 @@ class DepthGeometryTools:
                 "major": major, "minor": minor, "center": center}, quality, None
 
     @staticmethod
-    def _grasp(request, region):
+    def _grasp(request, region, opening=None):
         count = _parameter(request, "count")
-        opening = _parameter(request, "max_opening_m")
+        opening = _parameter(request, "max_opening_m") if opening is None else opening
         clearance = _parameter(request, "clearance_m")
         descent = _parameter(request, "grasp_depth_m")
         above = _parameter(request, "approach_height_m")
@@ -420,6 +448,7 @@ class DepthGeometryTools:
                  "after_seed_pixel": None, "evidence": "unknown"}
         if before["image"].shape != after["image"].shape:
             raise ValueError("compare_requires_equal_image_sizes")
+        require_shared_reference(before, after)
         if (before["observation"].get("clock_domain") != after["observation"].get("clock_domain")
                 or before["observation"].get("step_domain") != after["observation"].get("step_domain")
                 or after["observation"]["sim_step"] <= before["observation"]["sim_step"]):
@@ -526,6 +555,11 @@ class DepthGeometryTools:
         quality["camera_rotation_deg"] = _rotation_angle(after["T"][:3, :3] @ before["T"][:3, :3].T)
         return value, quality, "supported", None
 
+    # A registered non-ARX contact model for grasp/place candidates (supports(camera),
+    # parameter(request, name), grasp(request, region, owner_grasp), place(value));
+    # None keeps the ARX-only contract (robocoliseum.contact_geometry='registered').
+    contact_model = None
+
     def execute(self, request):
         if not isinstance(request, dict):
             raise ValueError("depth_request_requires_object")
@@ -535,6 +569,8 @@ class DepthGeometryTools:
             raise ValueError("unsupported_depth_query_kind")
         common = set(IDENTITY) | {"schema_version", "kind", "camera_id", "frame_id"}
         fields = request_fields(kind)
+        if self.max_depth_spread_parameter and kind == "depth_points":
+            fields = fields | {"max_depth_spread_m"}
         if request.keys() - common - fields:
             raise ValueError("unsupported_depth_query_fields")
         # Invalid candidate commands are errors even if sensor evidence is unavailable.
@@ -543,7 +579,7 @@ class DepthGeometryTools:
         if kind == "grasp_candidates":
             for name in GRASP_FIELDS[1:]:
                 if name in request:
-                    _parameter(request, name)
+                    (_parameter if self.contact_model is None else self.contact_model.parameter)(request, name)
         elif kind == "place_candidates":
             _parameter(request, "held_dimensions_m")
             _parameter(request, "grasp_offset_m")
@@ -558,15 +594,28 @@ class DepthGeometryTools:
             raise ValueError("invalid_observation_id")
         cameras = [self._camera(request, item) for item in ids]
         key = digest({"request": request, "sources": [c["source_digest"] for c in cameras]})
+        result = {"schema_version": "0.1", **{k: request[k] for k in IDENTITY}, "kind": kind,
+                  "status": "supported", "observation_ids": ids, "camera_id": request["camera_id"],
+                  "frame_id": cameras[0]["reference_frame_id"], "unit": "m", "value": None, "quality": {},
+                  "unknowns": ["Unseen surfaces, contact forces and task success."]}
+        contact = (self.contact_model if kind in {"grasp_candidates", "place_candidates"}
+                   and self.contact_model is not None and self.contact_model.supports(cameras[0]) else None)
+        if kind in {"grasp_candidates", "place_candidates"} and contact is None and not supports_arx_contact_geometry(
+                cameras[0]["observation"].get("robot_model_id"), cameras[0]["reference_frame_id"],
+                cameras[0]["state"].get("tcp_config_id")):
+            return {**result, "status": "unsupported", "reason": "depth_contact_geometry_unavailable_for_robot",
+                    "supported_contact_robot": ARX_X5.robot_model_id,
+                    "unknowns": ["Robot-specific grasp orientation, contact offset and jaw aperture model are not registered."]}
+        if kind == "compare_regions":
+            result.update(before_observation_id=ids[0], after_observation_id=ids[1])
+            try:
+                require_shared_reference(*cameras)
+            except ValueError as error:
+                return {**result, "status": "unsupported", "reason": str(error)}
         if key in self._cache:
             self._cache.move_to_end(key)
             return deepcopy(self._cache[key])
-        result = {"schema_version": "0.1", **{k: request[k] for k in IDENTITY}, "kind": kind,
-                  "status": "supported", "observation_ids": ids, "camera_id": request["camera_id"],
-                  "frame_id": "env_origin", "unit": "m", "value": None, "quality": {},
-                  "unknowns": ["Unseen surfaces, contact forces and task success."]}
         if kind == "compare_regions":
-            result.update(before_observation_id=ids[0], after_observation_id=ids[1])
             value, quality, status, reason = self._compare(request, *cameras)
             result["unknowns"].append("RGB correspondence can be ambiguous under occlusion or repeated texture; rigid visible motion is not grasp proof.")
         else:
@@ -583,12 +632,14 @@ class DepthGeometryTools:
                         status = "partial" if quality["region_touches_roi"] else "supported"
                         result["unknowns"].append("Visible dimensions are lower bounds, not complete object dimensions.")
                     elif kind == "grasp_candidates":
-                        value = self._grasp(request, region)
+                        value = (self._grasp(request, region) if contact is None
+                                 else contact.grasp(request, region, self._grasp))
                         status = "partial" if value["candidates"] else "uncertain"
                         if not value["candidates"]:
                             reason = "no_observed_section_fits_requested_aperture"
                     else:
                         value, reason = self._place(request, cameras[0], region)
+                        value = value if contact is None else contact.place(value)
                         status = "partial" if value["candidates"] else "uncertain"
         result.update(value=value, quality=quality, status=status)
         if reason:

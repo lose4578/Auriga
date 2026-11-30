@@ -96,7 +96,8 @@ class CodexEvidenceAgent:
             ipc = self.session.ipc_base / ("e-" + hashlib.sha256(str(cwd).encode()).hexdigest()[:20])
             ipc.mkdir(parents=True, mode=0o700, exist_ok=False)
             sandbox = CodexSandbox(runtime / "sandbox", ipc, cwd, home, executable,
-                                   ports=sorted(set(tcp_ports)), packages=False)
+                                   ports=sorted(set(tcp_ports)), packages=False,
+                                   bwrap=getattr(self.session, "sandbox_bwrap", None))
             prefix, _environment = sandbox.prepare()
         else:
             environment = dict(PATH=os.defpath, LANG="C.UTF-8", HOME=str(cwd),

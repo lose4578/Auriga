@@ -63,6 +63,14 @@ def backend_requirements(config):
     availability), each raising ``ConfigError``:
 
     * ``features.lean_projection`` -> ``lean_projection_requires_codex_backend`` (Responses-shaped projection);
+      ``Config`` itself refuses the other Codex-only settings (``core.config.CODEX_ONLY_MODEL_SETTINGS``:
+      ``request_model_aliases_require_codex_backend``, ``compaction_tool_namespaces_requires_codex_backend``,
+      ``auto_compact_token_limit_requires_codex_backend``, ``route_failover_requires_codex_backend``; a null
+      ``model.max_completed_responses``: ``uncapped_model_budget_requires_codex_backend``; and
+      ``core.config.CODEX_ONLY_ENVIRONMENTS``: ``robocasa_requires_codex_agent_backend``,
+      ``robocoliseum_requires_codex_agent_backend``);
+    * ``features.sandbox_package_egress=false`` -> ``sandbox_package_egress_requires_codex_backend`` (only the Codex
+      sandbox runs without the PyPI proxy and keeps ``rg``; ``Config`` already requires ``features.sandbox_enabled``);
     * ``features.visual_review_model`` set, no ``agent.evidence.upstream`` and an actor upstream whose wire is not
       ``openai_responses`` -> ``evidence_upstream_required_for_visual_review_model`` (the review model is requested
       by name from that upstream; design §9.4);
@@ -92,6 +100,9 @@ def backend_requirements(config):
     features, model = config.features, config.model
     if getattr(features, "lean_projection", False):
         raise ConfigError("lean_projection_requires_codex_backend: set features.lean_projection=false "
+                          "or use agent.backend=codex")
+    if not getattr(features, "sandbox_package_egress", True):
+        raise ConfigError("sandbox_package_egress_requires_codex_backend: set features.sandbox_package_egress=true "
                           "or use agent.backend=codex")
     actor_wire = _actor_wire(config, kind)
     if (features.visual_review_model and config.agent.evidence.upstream is None

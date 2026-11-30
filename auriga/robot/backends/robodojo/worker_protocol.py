@@ -2,6 +2,8 @@
 
 All adapter operations remain on the caller thread; only cancellation reads run
 on the input thread. Owner EOF is a process-exit boundary, never an action retry.
+The protocol is shared by every Auriga-owned simulator worker (RoboDojo, RoboCasa);
+an operation the adapter does not implement fails as a typed error reply.
 """
 import json
 import os
@@ -16,6 +18,7 @@ WIRE_PREFIX = "AURIGA_JSON "
 def serve_worker(adapter_factory, arguments, emit):
     requests, cancellations = queue.Queue(), {}
     lock = threading.Lock()
+    built = {}
 
     def read_input():
         for line in sys.stdin:
@@ -38,12 +41,20 @@ def serve_worker(adapter_factory, arguments, emit):
         with lock:
             for event in cancellations.values():
                 event.set()
+        # An adapter may keep best-effort evidence before the exit (RoboCasa's trial snapshot); it runs on this thread,
+        # so it may only read state the adapter publishes atomically.
+        owner_lost = getattr(built.get("adapter"), "owner_lost", None)
+        if callable(owner_lost):
+            try:
+                owner_lost()
+            except Exception:
+                traceback.print_exc(file=sys.stderr)
         # This simulator process has one IPC owner. Losing it must halt even a native GPU planner.
         os._exit(0)
 
     threading.Thread(target=read_input, daemon=True).start()
     try:
-        adapter = adapter_factory(arguments)
+        adapter = built["adapter"] = adapter_factory(arguments)
     except Exception as error:
         traceback.print_exc(file=sys.stderr)
         while not requests.empty():
@@ -77,6 +88,23 @@ def serve_worker(adapter_factory, arguments, emit):
                 result = adapter.save_video()
             elif operation == "fast_forward_slice":
                 result = adapter.fast_forward_slice(request["payload"])
+            elif operation == "query":
+                # Read-only queries the backend declares in capabilities.backend_queries; never steps physics.
+                # An adapter without the port rejects them instead of guessing an operation.
+                query = getattr(adapter, "query", None)
+                if not callable(query):
+                    raise ValueError("backend_query_unsupported")
+                payload = request.get("payload")
+                if not isinstance(payload, dict) or not isinstance(payload.get("name"), str):
+                    raise ValueError("invalid_backend_query_request")
+                result = query(payload["name"], payload.get("args"))
+            elif operation == "finish_trial":
+                # Observer end of a sequential trial (RoboCasa official_sequential); an adapter without it refuses.
+                finish = getattr(adapter, "finish_trial", None)
+                if not callable(finish):
+                    raise ValueError("trial_finish_unsupported")
+                payload = request.get("payload") or {}
+                result = finish(lambda update: emit({"id": request_id, "progress": update}), cause=payload.get("cause"))
             elif operation == "execute":
                 with lock:
                     cancellation = cancellations.setdefault(request_id, threading.Event())

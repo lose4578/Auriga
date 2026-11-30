@@ -25,7 +25,7 @@ mamba run -n Auriga python scripts/benchmark_queue.py \
   --wait-timeout-s 86400 --wake-thread MAIN_THREAD_UUID
 ```
 
-The queue resolves and freezes the recipient before launch and sends a single notification after execution and cleanup complete. If the notification is not accepted (i.e., the receipt status is not `sent`), the queue exits with a non-zero code. GPU wait timeouts and per-benchmark budgets belong to the experiment configuration and are independent of the primary session's research turns.
+The queue resolves and freezes the recipient before launch and sends a single notification after execution and cleanup complete. Before invoking the native notification CLI, the completion process waits up to 120 seconds for its endpoint to accept a read-only WebSocket upgrade. This bounded wait handles a temporarily disconnected SSH socket forward without resubmitting a message. If the notification is not accepted (i.e., the receipt status is not `sent`), the queue exits with a non-zero code. GPU wait timeouts and per-benchmark budgets belong to the experiment configuration and are independent of the primary session's research turns.
 
 `--wake-codex /absolute/path/to/codex` (config field `queue.wake_codex`, defaulting to `codex` on `PATH`) specifies the Codex executable used to send the notification, and `--wake-remote unix:///path/to/app-server.sock` (config field `queue.wake_remote`) specifies the app-server endpoint hosting the recipient session. Both options apply exclusively to completion notifications and do not alter the experiment actor's model or environment. If a wrapper script on `PATH` injects `--no-daemon`, it will conflict with the notification's `--remote` flag; pass the native binary path explicitly in that case. When an interactive TUI runs against a standalone daemon, notifications can resume the same thread UUID through a verified endpoint, though this does not directly wake an unattached TUI process. Always verify notification delivery after switching machines or endpoints.
 
@@ -49,10 +49,48 @@ The watcher verifies the PID, `/proc` start ticks, queue command line (`benchmar
 
 Each queue uses an exclusive `.main-session-wake.json` claim file to prevent duplicate notifications, and writes the prompt, queue snapshot, command, CLI output, and receipt under `completion-hook/`. A `sent` status only confirms that the native queue accepted the message; whether the primary session executed a turn is determined by the native turn records. If delivery is interrupted or its outcome is ambiguous, `delivery_unknown` is recorded without automatic retries. No separate background research thread is created, and `codex exec resume` is never used to contend with the primary session.
 
+### Transport readiness and recovery without rerunning experiments
+
+The preflight supports the existing `unix://`, `ws://` and `wss://` endpoints.
+It sends only an HTTP WebSocket upgrade and checks status 101, the Upgrade and
+Connection headers, and the response to a fresh `Sec-WebSocket-Key`. It sends no
+`initialize`, thread or queue RPC. A successful upgrade proves transport
+readiness only; it never produces a `sent` receipt by itself. The pinned CLI
+0.160.0 still performs the sole message submission.
+
+Each attempt writes a separate `completion-hook/transport-readiness-*.json`
+record with timestamps, bounded attempt failures and the final readiness state.
+The default readiness window is 120 seconds; the standalone hook accepts
+`--transport-ready-timeout-s` in `(0, 120]`. Individual connections/handshakes
+have a deadline of at most five seconds, and unsuccessful probes wait at most
+one second before the next attempt. This is background transport supervision,
+not model or experiment-status polling.
+
+The claim begins as `transport_preflight` with `cli_invoked=false`, protected by
+an exclusive process lock. If no handshake succeeds, the final receipt is
+`not_sent`: the native CLI was never invoked. After repairing the socket forward,
+an operator can explicitly resume that same completed queue's notification:
+
+```sh
+mamba run -n Auriga python scripts/experiment_hook.py \
+  --queue-output /absolute/path/existing-completed-queue \
+  --thread MAIN_THREAD_UUID --codex /absolute/path/to/pinned/codex \
+  --remote unix:///path/to/main-session-forward.sock --retry-not-sent
+```
+
+This flag only retries the readiness phase when the durable claim proves
+`cli_invoked=false`; previous preflight evidence is retained. It also handles a
+process interrupted during preflight after its lock is released. It never
+retries `sent`, `delivery_unknown`, or historical claims without that proof.
+Before invoking the CLI, the hook durably switches to `delivery_unknown` and
+`cli_invoked=true`; any subsequent interruption, launch error or nonzero return
+remains uncertain and is not retried, even if the socket disappeared immediately
+after a successful probe. No experiment, native worker or model is restarted.
+
 ## Verification
 
 ```sh
 mamba run -n Auriga python -m unittest tests.test_experiment_hook -v
 ```
 
-The test suite covers exact primary session targeting, post-success and post-failure notifications, duplicate/ambiguous delivery handling, real `pidfd` waiting, and rejection of still-running queue records.
+The test suites `test_experiment_hook` and `test_experiment_hook_readiness` cover exact primary session targeting, post-success and post-failure notifications, duplicate/ambiguous delivery handling, real `pidfd` waiting, rejection of still-running queue records, actual local Unix/TCP WebSocket upgrades, reconnect windows, bounded stalls, concurrent claims and manual recovery before any CLI invocation.

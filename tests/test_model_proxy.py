@@ -174,6 +174,33 @@ class ModelProxyTest(unittest.TestCase):
             self.assertEqual(denied.exception.code, 409)
             self.assertEqual(len(self.requests), 13)
 
+    def test_unlimited_budget_counts_actor_helper_compaction_and_failed_attempts(self):
+        limits = []
+        self.script = ['503', 'complete']
+        with ModelRequestProxy(self.upstream, max_requests=None, on_limit=limits.append) as proxy:
+            proxy.register_thread('helper-thread', 'sol_visual_review', 'review-unlimited')
+            with mock.patch.object(proxy.policy, '_retry_delay_seconds', return_value=0):
+                for index in range(180):
+                    self.request(proxy, headers={'thread-id': 'helper-thread' if index % 2 else 'actor-thread'})
+            self.behavior = 'compact'
+            self.request(proxy, path='/responses/compact')
+            self.assert_completed_calls(proxy, 181)
+            self.assertEqual(proxy.attempt_count, 182)
+            self.assertEqual(proxy.reserved_calls, 0)
+            self.assertFalse(proxy.limit_notified)
+            self.assertFalse(proxy.transport_blocked)
+        self.assertEqual(limits, [])
+        self.assertFalse(any(event['kind'].startswith('model_budget_') for event in proxy.events))
+        finished = [event for event in proxy.events if event['kind'] == 'model_call_finished']
+        self.assertEqual(len(finished), 181)
+        self.assertEqual({event['source'] for event in finished}, {'actor', 'sol_visual_review'})
+        self.assertEqual(finished[-1]['endpoint'], '/responses/compact')
+
+    def test_request_budget_rejects_nonpositive_or_noninteger_values(self):
+        for value in (True, False, 0, -1, 1.5, '180', float('inf')):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, 'invalid_request_budget'):
+                ModelRequestProxy(self.upstream, max_requests=value)
+
     def test_complete_stream_without_terminal_retries_without_releasing_output(self):
         self.script = ['no_terminal', 'complete']
         with ModelRequestProxy(self.upstream) as proxy:
@@ -313,13 +340,32 @@ class ModelProxyTest(unittest.TestCase):
         self.assertEqual(request, original)
 
     def test_official_task_sections_survive_turn_and_http_projection_verbatim(self):
-        from auriga.cortex.session.codex import CodexSession
-        from auriga.core.config import Config
         from auriga.cortex.context.public_task_rules import CATALOG_PATH, public_task_rules
-        from auriga.core.storage.store import Store
         texts = [public_task_rules(task)["text"]
                  for task in json.loads(CATALOG_PATH.read_text())["tasks"]]
         self.assertEqual(len(texts), 54)
+        self.assert_task_texts_survive_turn_and_http_projection(texts)
+
+    def test_robocasa_task_rules_survive_turn_and_http_projection_verbatim(self):
+        from auriga.cortex.context.public_task_rules import ROBOCASA_CATALOG_PATH, robocasa_public_task_rules
+        texts = [robocasa_public_task_rules(task)["text"]
+                 for task in json.loads(ROBOCASA_CATALOG_PATH.read_text(encoding="utf-8"))["tasks"]]
+        self.assertEqual(len(texts), 50)
+        self.assert_task_texts_survive_turn_and_http_projection(texts)
+
+    def test_robocasa_task_rules_v2_survive_turn_and_http_projection_verbatim(self):
+        from auriga.cortex.context.public_task_rules import ROBOCASA_CATALOG_V2_PATH, robocasa_public_task_rules
+        texts = [robocasa_public_task_rules(task, "v2")["text"]
+                 for task in json.loads(ROBOCASA_CATALOG_V2_PATH.read_text(encoding="utf-8"))["tasks"]]
+        self.assertEqual(len(texts), 50)
+        self.assert_task_texts_survive_turn_and_http_projection(texts)
+
+    def assert_task_texts_survive_turn_and_http_projection(self, texts):
+        """Each task text is unchanged by the session's turn presentation and by the relay's /responses and
+        /responses/compact projection."""
+        from auriga.cortex.session.codex import CodexSession
+        from auriga.core.config import Config
+        from auriga.core.storage.store import Store
         with tempfile.TemporaryDirectory() as directory:
             store = Store(directory, dict(run_id='official-text', episode_id='ep',
                                           env_instance_id='env', env_generation=1))
@@ -803,9 +849,12 @@ class ModelProxyTest(unittest.TestCase):
         from auriga.runtime.supervision import INACTIVITY_REASON, wait_turn
         self.behavior = 'blocked'
         forwarded = threading.Event()
+        finished = threading.Event()
         errors = []
-        with ModelRequestProxy(self.upstream, on_event=lambda event:
-                forwarded.set() if event['kind'] == 'model_request_forwarded' else None) as proxy:
+        def on_event(event):
+            if event['kind'] == 'model_request_forwarded': forwarded.set()
+            if event['kind'] == 'model_call_finished': finished.set()
+        with ModelRequestProxy(self.upstream, on_event=on_event) as proxy:
             def pending():
                 try:
                     self.request(proxy)
@@ -830,9 +879,61 @@ class ModelProxyTest(unittest.TestCase):
             self.assertFalse(thread.is_alive())
             self.assertEqual(errors, [502])
             self.assertIsNotNone(child.poll())
+            # HTTPError is observable when response headers arrive; the handler
+            # still owns its reservation until its finally block removes active.
+            self.assertTrue(finished.wait(2), 'cancelled request did not finish handler cleanup')
             self.assertFalse(proxy.pending_requests)
             self.assertFalse(proxy.transport_blocked)
             self.assertEqual(proxy.attempt_count, 1)
+
+    def test_cancelled_http_error_precedes_handler_finalization_without_releasing_reservation(self):
+        self.behavior = 'blocked'
+        forwarded, finished = threading.Event(), threading.Event()
+        finalizer_entered, release_finalizer = threading.Event(), threading.Event()
+        errors = []
+        def on_event(event):
+            if event['kind'] == 'model_request_forwarded': forwarded.set()
+            if event['kind'] == 'model_call_finished': finished.set()
+        with ModelRequestProxy(self.upstream, on_event=on_event) as proxy:
+            def pending():
+                try: self.request(proxy)
+                except HTTPError as error: errors.append(error.code)
+            thread = threading.Thread(target=pending)
+            thread.start()
+            try:
+                self.assertTrue(forwarded.wait(2))
+                with proxy.lock:
+                    state = next(iter(proxy.active.values()))
+                    child = state['process']
+                set_finished = state['finished'].set
+                def hold_finalizer():
+                    finalizer_entered.set()
+                    release_finalizer.wait()
+                    set_finished()
+                with mock.patch.object(state['finished'], 'set', side_effect=hold_finalizer):
+                    try:
+                        proxy.cancel_pending('runtime_inactivity_timeout')
+                        self.assertTrue(finalizer_entered.wait(2))
+                        thread.join(2)
+                        self.assertFalse(thread.is_alive())
+                        self.assertEqual(errors, [502])
+                        self.assertIsNotNone(child.poll())
+                        self.assertTrue(proxy.pending_requests)
+                        self.assertEqual(proxy.reserved_calls, 1)
+                        self.assertFalse(finished.is_set())
+                        with self.assertRaisesRegex(ValueError, 'no_active_model_calls'):
+                            proxy.manual_retry()
+                    finally:
+                        release_finalizer.set()
+                    self.assertTrue(finished.wait(2))
+                self.assertFalse(proxy.pending_requests)
+                self.assertEqual(proxy.reserved_calls, 0)
+                self.assertFalse(proxy.transport_blocked)
+                self.assertEqual(proxy.attempt_count, 1)
+            finally:
+                release_finalizer.set()
+                proxy.cancel_pending('test_cleanup')
+                thread.join(2)
 
     def test_downstream_disconnect_keeps_usage_without_consuming_completed_call(self):
         finished = threading.Event()
@@ -958,6 +1059,35 @@ class ModelProxyTest(unittest.TestCase):
             self.request(proxy, path='/responses/compact')
             self.assert_completed_calls(proxy, 1)
 
+    def test_unlimited_budget_keeps_concurrent_reservations_without_denial(self):
+        self.behavior = 'blocked'
+        results, errors = [], []
+        with ModelRequestProxy(self.upstream, max_requests=None) as proxy:
+            def call(source):
+                try:
+                    results.append(self.request(proxy, headers={'X-Auriga-Source': source}))
+                except Exception as error:
+                    errors.append(error)
+            threads = [threading.Thread(target=call, args=(source,))
+                       for source in ('actor', 'sol_visual_review')]
+            try:
+                for thread in threads:
+                    thread.start()
+                deadline = time.monotonic() + 2
+                while len(self.requests) < 2 and time.monotonic() < deadline:
+                    time.sleep(.005)
+                self.assertEqual(len(self.requests), 2)
+                self.assertEqual(proxy.reserved_calls, 2)
+            finally:
+                self.release.set()
+                for thread in threads:
+                    thread.join(2)
+            self.assertEqual(errors, [])
+            self.assertEqual(len(results), 2)
+            self.assert_completed_calls(proxy, 2)
+            self.assertEqual(proxy.reserved_calls, 0)
+            self.assertFalse(proxy.limit_notified)
+
     def test_native_thread_registration_attributes_official_requests(self):
         with ModelRequestProxy(self.upstream) as proxy:
             proxy.register_thread('helper-thread', 'sol_visual_review', 'review-17')
@@ -1028,6 +1158,69 @@ class ModelProxyTest(unittest.TestCase):
             self.assertIn(b'response.completed', self.request(proxy, headers={'thread-id': 'actor-thread'}))
             self.assert_completed_calls(proxy, 1)
             self.assertEqual(proxy.attempt_count, 1)
+
+    def test_close_admission_cancels_calls_in_flight_and_refuses_every_later_request(self):
+        self.behavior = 'blocked'
+        errors = []
+        with ModelRequestProxy(self.upstream) as proxy:
+            def pending():
+                try:
+                    self.request(proxy, headers={'thread-id': 'subagent-thread'})
+                except HTTPError as error:
+                    errors.append(error.code)
+            thread = threading.Thread(target=pending)
+            thread.start()
+            self.assertTrue(self.entered.wait(2))
+            closure = proxy.close_admission('native_episode_ended')
+            self.assertEqual(closure, dict(reason='native_episode_ended', cancelled_calls=1))
+            thread.join(2)
+            self.assertFalse(thread.is_alive())
+            self.assertEqual(errors, [502])                            # the cancelled call's client gets the relay error
+            forwarded = len(self.requests)
+            self.behavior = 'complete'
+            for path, thread_id in (('/responses', 'actor-thread'), ('/responses/compact', 'actor-thread'),
+                                    ('/responses', 'subagent-thread')):
+                with self.subTest(path=path, thread=thread_id), self.assertRaises(HTTPError) as error:
+                    self.request(proxy, path=path, headers={'thread-id': thread_id})
+                self.assertEqual((error.exception.code, error.exception.reason), (409, 'episode closed'))
+            self.assertEqual(len(self.requests), forwarded)            # nothing reached the upstream after the close
+            self.assertEqual((proxy.request_count, proxy.admission_refusals), (0, 3))
+            self.assertFalse(proxy.transport_blocked)                  # a refusal is not a transport failure
+            with proxy.lock:
+                kinds = [event['kind'] for event in proxy.events]
+                refused = [event for event in proxy.events if event['kind'] == 'model_request_refused']
+                cancelled = [event for event in proxy.events if event['kind'] == 'model_call_cancelled']
+            after = kinds[kinds.index('model_admission_closed'):]
+            self.assertNotIn('model_call_started', after)               # zero admissions after the close
+            self.assertEqual([(event['endpoint'], event['native_thread_id'], event['reason'], event['refusal_index'])
+                              for event in refused],
+                             [('/responses', 'actor-thread', 'native_episode_ended', 1),
+                              ('/responses/compact', 'actor-thread', 'native_episode_ended', 2),
+                              ('/responses', 'subagent-thread', 'native_episode_ended', 3)])
+            self.assertEqual([event['reason'] for event in cancelled], ['episode_closed'])
+            self.assertEqual(proxy.close_admission('again'), closure)    # idempotent: the first closure stays
+            with proxy.lock:
+                self.assertEqual([event['kind'] for event in proxy.events].count('model_admission_closed'), 1)
+        with self.assertRaisesRegex(ValueError, 'model_admission_close_requires_reason'):
+            ModelRequestProxy(self.upstream).close_admission('')
+
+    def test_a_failure_after_the_closure_never_blocks_the_transport(self):
+        proxy = ModelRequestProxy(self.upstream)
+        state = dict(identity=dict(logical_call_id='late-answer'), cancel=threading.Event(), finished=threading.Event())
+        proxy.close_admission('native_episode_ended')
+        proxy._block_after_failure(state, 'InfrastructureFailure')        # an answer withheld after the closure
+        self.assertFalse(proxy.transport_blocked)
+
+    def test_close_admission_without_calls_in_flight_keeps_earlier_deliveries(self):
+        with ModelRequestProxy(self.upstream) as proxy:
+            self.assertIn(b'response.completed', self.request(proxy))
+            self.assert_completed_calls(proxy, 1)
+            self.assertEqual(proxy.close_admission('native_episode_ended'),
+                             dict(reason='native_episode_ended', cancelled_calls=0))
+            with self.assertRaises(HTTPError) as error:
+                self.request(proxy)
+            self.assertEqual(error.exception.code, 409)
+            self.assertEqual((proxy.request_count, len(self.requests)), (1, 1))
 
     def test_explicit_cancel_interrupts_blocked_worker_without_retry(self):
         self.behavior = 'blocked'
@@ -1555,6 +1748,191 @@ class ModelProxyTest(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(1)
+
+    ALIASES = {'gpt-6-astra': 'gpt-6.2-astra'}
+
+    def test_model_aliases_rewrite_only_the_forwarded_model_on_every_actor_route(self):
+        self.script = ['complete', 'compact', 'complete']
+        aliased = b'{"model":"gpt-6-astra","input":[],"stream":true}'
+        other = b'{"model": "gpt-6.1-sol", "input": [], "stream": true}'
+        with ModelRequestProxy(self.upstream, model_aliases=self.ALIASES) as proxy:
+            self.assertIn(b'response.completed', self.request(proxy, aliased))
+            self.request(proxy, b'{"model":"gpt-6-astra","input":[]}', path='/responses/compact')
+            self.request(proxy, other)
+            self.assert_completed_calls(proxy, 3)
+            self.assertEqual([(path, json.loads(body)['model']) for path, body, _ in self.requests],
+                             [('/v1/responses', 'gpt-6.2-astra'), ('/v1/responses/compact', 'gpt-6.2-astra'),
+                              ('/v1/responses', 'gpt-6.1-sol')])
+            # Only the model changes; a request without an alias is forwarded byte-identically.
+            self.assertEqual({**json.loads(self.requests[0][1]), 'model': 'gpt-6-astra'}, json.loads(aliased))
+            self.assertEqual(self.requests[2][1], other)
+            started = self.kinds(proxy, 'model_request_started')
+            self.assertEqual([(event['endpoint'], event['requested_model'], event.get('model_alias_to'))
+                              for event in started],
+                             [('/responses', 'gpt-6-astra', 'gpt-6.2-astra'),
+                              ('/responses/compact', 'gpt-6-astra', 'gpt-6.2-astra'), ('/responses', 'gpt-6.1-sol', None)])
+            completed = self.kinds(proxy, 'model_call_completed')
+            self.assertEqual([event.get('model_alias_to') for event in completed], ['gpt-6.2-astra', 'gpt-6.2-astra', None])
+            # The provider's own model name stays the served model.
+            self.assertEqual([event['served_model'] for event in self.kinds(proxy, 'model_request_finished')],
+                             ['fixture', None, 'fixture'])
+
+    def test_model_aliases_survive_retries(self):
+        self.script = ['503', 'complete']
+        with ModelRequestProxy(self.upstream, model_aliases=self.ALIASES) as proxy:
+            with mock.patch.object(proxy.policy, '_retry_delay_seconds', return_value=.001):
+                self.assertIn(b'response.completed', self.request(proxy, b'{"model":"gpt-6-astra","stream":true}'))
+            self.assertEqual([json.loads(body)['model'] for _, body, _ in self.requests], ['gpt-6.2-astra'] * 2)
+            retry, = self.kinds(proxy, 'model_request_retry')
+            self.assertEqual((retry['requested_model'], retry['model_alias_to']), ('gpt-6-astra', 'gpt-6.2-astra'))
+
+    def test_model_aliases_leave_named_bindings_unchanged(self):
+        from auriga.core.presentation.actor_presentation import ActorPresentation
+        from auriga.core.storage.store import Store
+        from auriga.cortex.session.wire import OpenAIResponsesWire
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(Path(directory) / 'run', dict(run_id='aliases', episode_id='episode',
+                                                        env_instance_id='environment', env_generation=1))
+            try:
+                with ModelRequestProxy(self.upstream, model_aliases=self.ALIASES) as proxy:
+                    proxy.add_upstream('evidence', wire=OpenAIResponsesWire(), upstream_url=self.upstream,
+                                       upstream_auth_headers=None, presentation=ActorPresentation(store))
+                    self.request(proxy, b'{"model":"gpt-6-astra","input":[],"stream":true}',
+                                 path='/_auriga/u/evidence/responses')
+                    self.assert_completed_calls(proxy, 1)
+                    self.assertEqual(json.loads(self.requests[0][1])['model'], 'gpt-6-astra')
+                    started, = self.kinds(proxy, 'model_request_started')
+                    self.assertEqual((started['upstream'], started['requested_model']), ('evidence', 'gpt-6-astra'))
+                    self.assertNotIn('model_alias_to', started)
+            finally:
+                store.close()
+
+    def test_model_alias_maps_are_validated_and_codex_only(self):
+        from auriga.cortex.session.wire import AnthropicMessagesWire, OpenAIResponsesWire
+        for aliases in ({'a': ''}, {'': 'b'}, {'a': 'a'}, {'a': 'b', 'b': 'c'}, {'a': 1}, {1: 'b'}, ['a=b'], 'a=b'):
+            with self.subTest(aliases=aliases), self.assertRaisesRegex(ValueError, '^model_proxy_invalid_model_aliases$'):
+                ModelRequestProxy(self.upstream, model_aliases=aliases)
+        for wire in (OpenAIResponsesWire(client='opencode'), AnthropicMessagesWire()):
+            with self.subTest(wire=wire.client), \
+                    self.assertRaisesRegex(ValueError, '^model_proxy_model_aliases_require_codex_profile$'):
+                ModelRequestProxy(self.upstream, wire=wire, model_aliases={'a': 'b'})
+            self.assertEqual(ModelRequestProxy(self.upstream, wire=wire, model_aliases={}).model_aliases, {})
+        self.assertEqual(ModelRequestProxy(self.upstream).model_aliases, {})
+
+    MODEL_NOT_FOUND = dict(error=dict(code='model_not_found', type='new_api_error', message='fixture-private'))
+
+    def scripted_relay(self, script, **kwargs):
+        """A relay in front of the golden scripted upstream (records every forwarded request)."""
+        import wire_golden_fixture as golden
+        upstream = golden.Upstream()
+        self.addCleanup(upstream.close)
+        upstream.script = list(script)
+        proxy = ModelRequestProxy(upstream.url, **kwargs).start()
+        self.addCleanup(proxy.close)
+        patch = mock.patch.object(proxy.policy, '_retry_delay_seconds', return_value=0)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return golden, upstream, proxy
+
+    def test_http_503_model_not_found_fails_fast_by_default(self):
+        import wire_golden_fixture as golden
+        golden, upstream, proxy = self.scripted_relay(
+            [golden.json_reply(503, self.MODEL_NOT_FOUND), golden.completed(2)],
+            max_retries=1, transport_recovery=self.RECOVERY, recovery_gate=lambda: None)
+        self.assertEqual(golden.call(proxy, data=golden.PLAIN_BODY)['status'], 503)
+        self.assertEqual(len(upstream.requests), 1)
+        self.assertFalse(self.kinds(proxy, 'model_request_retry'))
+        self.assertFalse(self.kinds(proxy, 'model_transport_recovery_scheduled'))
+        self.assertEqual(proxy.blocked_error['evidence']['classification'], 'configuration_error')
+        self.assertFalse(proxy.http_503_provider_unavailable)
+
+    def test_http_503_provider_unavailable_retries_then_waits_for_gated_recovery(self):
+        import wire_golden_fixture as golden
+        unavailable = golden.json_reply(503, self.MODEL_NOT_FOUND)
+        gate_calls = []
+        golden, upstream, proxy = self.scripted_relay(
+            [unavailable, unavailable, golden.completed(3)], http_503_provider_unavailable=True, max_retries=1,
+            transport_recovery=self.RECOVERY, recovery_gate=lambda: gate_calls.append(1))
+        reply = golden.call(proxy, data=golden.STREAM_BODY)
+        self.assertEqual(reply['status'], 200)
+        self.assertIn('response.completed', reply['body']['text'])
+        # One logical call: the immediate retry, then the cooldown resend of the same body.
+        self.assertEqual([item['body'] for item in upstream.requests], [golden.STREAM_BODY] * 3)
+        retry, = self.kinds(proxy, 'model_request_retry')
+        self.assertEqual((retry['http_status'], retry['error']['classification'], retry['error']['retryable']),
+                         (503, 'provider_unavailable', True))
+        scheduled, = self.kinds(proxy, 'model_transport_recovery_scheduled')
+        self.assertEqual((scheduled['http_status'], scheduled['error']['classification'], scheduled['error']['code']),
+                         (503, 'provider_unavailable', 'model_not_found'))
+        self.assertEqual(len(self.kinds(proxy, 'model_transport_recovered')), 1)
+        self.assertEqual(len(gate_calls), 2)
+        self.assertEqual((proxy.request_count, proxy.attempt_count, proxy.blocked_error), (1, 3, None))
+        self.assertNotIn('fixture-private', json.dumps(proxy.events))
+
+    def test_http_503_provider_unavailable_leaves_other_errors_alone(self):
+        import wire_golden_fixture as golden
+        server_error = dict(error=dict(code='server_error', message='fixture-private'))
+        bad_request = dict(error=dict(code='model_not_found', type='invalid_request_error', message='fixture-private'))
+        # A 400 model_not_found stays terminal; a 503 the wire already retries keeps its own classification.
+        for status, body, attempts, classification in ((400, bad_request, 1, 'configuration_error'),
+                                                       (503, server_error, 2, 'retryable')):
+            with self.subTest(status=status):
+                golden, upstream, proxy = self.scripted_relay(
+                    [golden.json_reply(status, body), golden.completed(2)], http_503_provider_unavailable=True,
+                    max_retries=1, transport_recovery=self.RECOVERY, recovery_gate=lambda: None)
+                golden.call(proxy, data=golden.PLAIN_BODY)
+                self.assertEqual(len(upstream.requests), attempts)
+                self.assertFalse(self.kinds(proxy, 'model_transport_recovery_scheduled'))
+                errors = [event['error']['classification'] for event in
+                          self.kinds(proxy, 'model_request_retry') + self.kinds(proxy, 'model_call_failed')]
+                self.assertEqual(errors, [classification])
+
+    def test_http_503_provider_unavailable_on_the_messages_wire(self):
+        # The MCP backends' Anthropic Messages wire: not_found_error at 503 takes the same switch.
+        import wire_golden_fixture as golden
+        from auriga.cortex.session.wire import AnthropicMessagesWire
+        not_found = dict(type='error', error=dict(type='not_found_error', message='fixture-private'))
+        request = json.dumps(dict(model='claude-fixture', max_tokens=16, stream=False,
+                                  messages=[dict(role='user', content='ping')])).encode()
+        recovery = dict(self.RECOVERY, max_rounds=1)
+        for enabled, attempts in ((False, 1), (True, 3)):
+            with self.subTest(enabled=enabled):
+                _, upstream, proxy = self.scripted_relay(
+                    [golden.json_reply(503, not_found)] * 4, wire=AnthropicMessagesWire(),
+                    http_503_provider_unavailable=enabled, max_retries=1, transport_recovery=recovery,
+                    recovery_gate=lambda: None)
+                golden.call(proxy, '/v1/messages', request,
+                            headers=(('Content-Type', 'application/json'), ('x-api-key', 'fixture')))
+                self.assertEqual(len(upstream.requests), attempts)
+                retries = [event['error']['classification'] for event in self.kinds(proxy, 'model_request_retry')]
+                scheduled = self.kinds(proxy, 'model_transport_recovery_scheduled')
+                self.assertEqual((retries, len(scheduled)), (['provider_unavailable'], 1) if enabled else ([], 0))
+
+    def test_model_alias_survives_a_gated_recovery_resend(self):
+        import wire_golden_fixture as golden
+        unavailable = golden.json_reply(503, self.MODEL_NOT_FOUND)
+        body = golden.STREAM_BODY.replace(b'"model": "gpt-fixture"', b'"model": "gpt-6-astra"')
+        _, upstream, proxy = self.scripted_relay(
+            [unavailable, unavailable, golden.completed(3)], http_503_provider_unavailable=True, max_retries=1,
+            transport_recovery=self.RECOVERY, recovery_gate=lambda: None, model_aliases=self.ALIASES)
+        self.assertEqual(golden.call(proxy, data=body)['status'], 200)
+        self.assertEqual(len(self.kinds(proxy, 'model_transport_recovered')), 1)
+        # The immediate retry and the cooldown resend forward the alias target, like the first attempt.
+        self.assertEqual([json.loads(item['body'])['model'] for item in upstream.requests], ['gpt-6.2-astra'] * 3)
+
+    def test_http_503_provider_unavailable_without_recovery_ends_after_immediate_retries(self):
+        import wire_golden_fixture as golden
+        unavailable = golden.json_reply(503, self.MODEL_NOT_FOUND)
+        golden, upstream, proxy = self.scripted_relay([unavailable] * 3, http_503_provider_unavailable=True,
+                                                      max_retries=1)
+        self.assertEqual(golden.call(proxy, data=golden.PLAIN_BODY)['status'], 503)
+        self.assertEqual(len(upstream.requests), 2)
+        self.assertFalse(self.kinds(proxy, 'model_transport_recovery_scheduled'))
+        self.assertEqual(proxy.blocked_error['evidence']['classification'], 'provider_unavailable')
+        for value in (1, None, 'true'):
+            with self.subTest(value=value), self.assertRaisesRegex(
+                    ValueError, '^model_proxy_http_503_provider_unavailable_requires_boolean$'):
+                ModelRequestProxy(self.upstream, http_503_provider_unavailable=value)
 
 
 if __name__ == '__main__':

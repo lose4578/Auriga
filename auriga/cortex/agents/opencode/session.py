@@ -419,10 +419,11 @@ class OpenCodeSession(McpSessionMixin, AgentSession):
         if port in ports:
             raise ValueError("opencode_server_port_conflicts_with_relay_port")
         self._prepare_ipc()
-        source = snapshot_actor_source(self.private / "actor-source")
+        source = snapshot_actor_source(self.private / "actor-source", self.config.backend.environment)
         spec = opencode_config.sandbox_spec(self.launch, harness_source=source)
         self.sandbox = AgentSandbox(self.private / "sandbox", self.ipc, self.actor_dir, ports=ports,
-                                    inbound_ports=[port], packages=True, **spec)
+                                    inbound_ports=[port], packages=True, bwrap=self.config.features.sandbox_bwrap,
+                                    **spec)
         prefix, overrides = self.sandbox.prepare()
         return list(prefix), {"PATH": os.defpath, **overrides}, str(self.sandbox.inbound_socket_path(port))
 

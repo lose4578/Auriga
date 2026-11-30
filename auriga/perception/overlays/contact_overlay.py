@@ -29,6 +29,61 @@ def _vector(value, size, name):
         raise ValueError('invalid_contact_overlay_' + name) from error
 
 
+def draw_references(camera, output, points, lines, selected_index):
+    """Project ``points`` (in place: pixel_xy, depth_m, in_front_of_camera, in_image,
+    occlusion) and draw them, ``lines`` (in place: drawn) and the legend on ``output``.
+
+    ``selected_index`` maps each drawn arm, in caller order, to the index of its
+    actual selected reference; two arms put their labels on opposite sides.
+    Shared by the ARX X5 and the registered G2 contact overlays.
+    """
+    width, height = camera['width'], camera['height']
+    pixels, depths, in_image = project(camera, [point['position_m'] for point in points])
+    for index, point in enumerate(points):
+        pixel = pixels[index]
+        finite = bool(np.isfinite(pixel).all())
+        point.update(pixel_xy=pixel.tolist() if finite else None, depth_m=float(depths[index]),
+                     in_front_of_camera=bool(depths[index] > 0), in_image=bool(in_image[index] and finite),
+                     occlusion='not_evaluated')
+    for line in lines:
+        start, end = (points[line[key]] for key in ('start', 'end'))
+        line['drawn'] = start['in_image'] and end['in_image']
+        if line['drawn']:
+            cv2.arrowedLine(output, tuple(np.rint(start['pixel_xy']).astype(int)),
+                            tuple(np.rint(end['pixel_xy']).astype(int)), line['color_bgr'], 2,
+                            line_type=cv2.LINE_AA, tipLength=.25)
+    label_count = {}
+    # Put two arm labels on opposite outer sides of their measured points.
+    # Their actual references are only millimetres apart; overlapping long
+    # "selected" labels would otherwise hide which arm owns each marker.
+    arms = list(selected_index)
+    ordered = sorted(arms, key=lambda arm: points[selected_index[arm]]['pixel_xy'][0]
+                     if points[selected_index[arm]]['pixel_xy'] is not None else 0.)
+    label_side = {arm: (-1 if len(ordered) == 2 and index == 0 else 1) for index, arm in enumerate(ordered)}
+    for point in points:
+        if not point['in_image'] or point['label'] is None:
+            continue
+        pixel = tuple(np.rint(point['pixel_xy']).astype(int))
+        color = point['color_bgr']
+        if point['marker'] == 'cross':
+            cv2.drawMarker(output, pixel, color, cv2.MARKER_TILTED_CROSS, 15, 2, cv2.LINE_AA)
+        else:
+            cv2.circle(output, pixel, 9 if point['marker'] == 'ring' else 4, color, 2, cv2.LINE_AA)
+        count = label_count.get(point['arm'], 0)
+        label_count[point['arm']] = count+1
+        y = max(12, min(height-3, pixel[1]-28+count*15))
+        text_size = cv2.getTextSize(point['label'], cv2.FONT_HERSHEY_SIMPLEX, .4, 1)[0]
+        x = pixel[0]+14 if label_side[point['arm']] > 0 else pixel[0]-14-text_size[0]
+        x = max(2, min(x, width-text_size[0]-2))
+        cv2.putText(output, point['label'], (x,y), cv2.FONT_HERSHEY_SIMPLEX, .4, (0,0,0), 3, cv2.LINE_AA)
+        cv2.putText(output, point['label'], (x,y), cv2.FONT_HERSHEY_SIMPLEX, .4, color, 1, cv2.LINE_AA)
+    for index, legend in enumerate(('ACTUAL: measured robot pose | REQUESTED: caller target',
+                                     'Contact references do not establish object contact or retention')):
+        position = (5, max(12,height-23+index*15))
+        cv2.putText(output, legend, position, cv2.FONT_HERSHEY_SIMPLEX, .38, (0,0,0), 3, cv2.LINE_AA)
+        cv2.putText(output, legend, position, cv2.FONT_HERSHEY_SIMPLEX, .38, (255,255,255), 1, cv2.LINE_AA)
+
+
 def render_contact_overlay(camera, image_bgr, *, arms=ARMS, selections=None, targets=None):
     """Return ``(new_bgr_image, metadata)``; leave all inputs unchanged.
 
@@ -129,49 +184,8 @@ def render_contact_overlay(camera, image_bgr, *, arms=ARMS, selections=None, tar
                 entry['requested_approach_axis_world'] = wanted_axis.tolist()
         result_arms[arm] = entry
 
-    pixels, depths, in_image = project(camera, [point['position_m'] for point in points])
-    for index, point in enumerate(points):
-        pixel = pixels[index]
-        finite = bool(np.isfinite(pixel).all())
-        point.update(pixel_xy=pixel.tolist() if finite else None, depth_m=float(depths[index]),
-                     in_front_of_camera=bool(depths[index] > 0), in_image=bool(in_image[index] and finite),
-                     occlusion='not_evaluated')
-    for line in lines:
-        start, end = (points[line[key]] for key in ('start', 'end'))
-        line['drawn'] = start['in_image'] and end['in_image']
-        if line['drawn']:
-            cv2.arrowedLine(output, tuple(np.rint(start['pixel_xy']).astype(int)),
-                            tuple(np.rint(end['pixel_xy']).astype(int)), line['color_bgr'], 2,
-                            line_type=cv2.LINE_AA, tipLength=.25)
-    label_count = {}
-    # Put two arm labels on opposite outer sides of their measured points.
-    # Their actual references are only millimetres apart; overlapping long
-    # "selected" labels would otherwise hide which arm owns each marker.
-    ordered = sorted(arms, key=lambda arm: points[result_arms[arm]['actual_selected_point_index']]['pixel_xy'][0]
-                     if points[result_arms[arm]['actual_selected_point_index']]['pixel_xy'] is not None else 0.)
-    label_side = {arm: (-1 if len(ordered) == 2 and index == 0 else 1) for index, arm in enumerate(ordered)}
-    for point in points:
-        if not point['in_image'] or point['label'] is None:
-            continue
-        pixel = tuple(np.rint(point['pixel_xy']).astype(int))
-        color = point['color_bgr']
-        if point['marker'] == 'cross':
-            cv2.drawMarker(output, pixel, color, cv2.MARKER_TILTED_CROSS, 15, 2, cv2.LINE_AA)
-        else:
-            cv2.circle(output, pixel, 9 if point['marker'] == 'ring' else 4, color, 2, cv2.LINE_AA)
-        count = label_count.get(point['arm'], 0)
-        label_count[point['arm']] = count+1
-        y = max(12, min(height-3, pixel[1]-28+count*15))
-        text_size = cv2.getTextSize(point['label'], cv2.FONT_HERSHEY_SIMPLEX, .4, 1)[0]
-        x = pixel[0]+14 if label_side[point['arm']] > 0 else pixel[0]-14-text_size[0]
-        x = max(2, min(x, width-text_size[0]-2))
-        cv2.putText(output, point['label'], (x,y), cv2.FONT_HERSHEY_SIMPLEX, .4, (0,0,0), 3, cv2.LINE_AA)
-        cv2.putText(output, point['label'], (x,y), cv2.FONT_HERSHEY_SIMPLEX, .4, color, 1, cv2.LINE_AA)
-    for index, legend in enumerate(('ACTUAL: measured robot pose | REQUESTED: caller target',
-                                     'Contact references do not establish object contact or retention')):
-        position = (5, max(12,height-23+index*15))
-        cv2.putText(output, legend, position, cv2.FONT_HERSHEY_SIMPLEX, .38, (0,0,0), 3, cv2.LINE_AA)
-        cv2.putText(output, legend, position, cv2.FONT_HERSHEY_SIMPLEX, .38, (255,255,255), 1, cv2.LINE_AA)
+    draw_references(camera, output, points, lines,
+                    {arm: result_arms[arm]['actual_selected_point_index'] for arm in arms})
     metadata = dict(world_kind='observed', observation_id=observation['observation_id'],
         camera_id=frame['camera_id'], frame_id=reference_frame, image_frame_id=frame.get('frame_id'),
         sim_step=step, step_domain=domain, original_rgb_ref=deepcopy(frame.get('rgb_ref')),

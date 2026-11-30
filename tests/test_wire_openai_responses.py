@@ -247,7 +247,8 @@ class ErrorTest(unittest.TestCase):
         self.assertEqual(WIRE.denial("thread_cancelled"), WireReply(409, "model thread explicitly cancelled"))
         self.assertEqual(WIRE.denial("transport_blocked"), WireReply(409, "model transport blocked; manual review required"))
         self.assertEqual(WIRE.denial("budget"), WireReply(429, "episode model completion budget unavailable"))
-        for kind in ("thread_cancelled", "transport_blocked", "budget"):
+        self.assertEqual(WIRE.denial("episode_closed"), WireReply(409, "episode closed"))
+        for kind in ("thread_cancelled", "transport_blocked", "budget", "episode_closed"):
             self.assertIsNone(WIRE.denial(kind).body)
         with self.assertRaises(KeyError):
             WIRE.denial("unknown")

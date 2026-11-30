@@ -72,6 +72,58 @@ class ComparisonCheck(unittest.TestCase):
         self.assertNotIn('secret', json.dumps(result))
         self.assertEqual(before, {path: path.read_bytes() for path in self.root.rglob('*.json')})
 
+    def test_sequential_trials_after_trial_0_are_marked_as_not_paired_scenes(self):
+        """A trial k > 0 of a sequential protocol draws its scene from its predecessors' steps: its case key names
+        another scene in every group, so the group says its paired scene deltas compare different scenes."""
+        code = 'sequential_trials_after_trial_0_are_not_paired_scenes'
+        self.protocol = [dict(case_id=f'pick__pretrain__s7__t{trial}', task='pick', variant='pretrain', eval_seed=7,
+                              layout_id=0, trial_index=trial) for trial in range(3)]
+        cases = [dict(self.run_case(f'candidate-t{row["trial_index"]}', 'candidate', row, 1), trial_index=row['trial_index'])
+                 for row in self.protocol]
+        self.write(cases)
+        group, = [group for group in self.snapshot()['groups'] if group['condition'] == 'candidate']
+        self.assertIn(code, group['warnings'])
+        self.assertEqual(len({row['case_key'] for row in group['cases']}), 3)
+        # Trial 0 alone has no predecessor: one scene in every group, no warning.
+        self.protocol = self.protocol[:1]
+        self.write(cases[:1])
+        group, = [group for group in self.snapshot()['groups'] if group['condition'] == 'candidate']
+        self.assertNotIn(code, group['warnings'])
+
+    def test_forwarded_model_and_model_budget_are_conditions(self):
+        first, _ = self.protocol
+        self.write([self.run_case('candidate-one', 'candidate', first, 1)], auriga_config={'model': {
+            'name': 'gpt-6-astra', 'request_model_aliases': ['gpt-5.6-terra=gpt-6-sol', 'gpt-6-astra=gpt-6.2-astra'],
+            'max_completed_responses': 100}})
+        conditions = self.snapshot()['groups'][0]['conditions']
+        self.assertEqual((conditions['model'], conditions['forwarded_model'], conditions['model_request_limit']),
+                         ('gpt-6-astra', 'gpt-6.2-astra', 100))
+        # Without aliases the forwarded model is the configured one; an archive without a budget keeps it unknown.
+        self.write([self.run_case('candidate-one', 'candidate', first, 1)])
+        conditions = self.snapshot()['groups'][0]['conditions']
+        self.assertEqual((conditions['forwarded_model'], conditions['model_request_limit']), ('fixture-model', None))
+
+    def test_an_explicit_null_budget_is_unlimited_not_unknown(self):
+        """model.max_completed_responses=null (no cap, as in the RoboColiseum condition files) is the condition
+        'unlimited'; only an archive without the key keeps the budget unknown (None), which merges with any value."""
+        first, _ = self.protocol
+        case = self.run_case('candidate-one', 'candidate', first, 1)
+        uncapped = {'model': {'name': 'fixture-model', 'effort': 'high', 'max_completed_responses': None}}
+        self.write([case], auriga_config=uncapped)
+        self.assertEqual(self.snapshot()['groups'][0]['conditions']['model_request_limit'], 'unlimited')
+        original = dict(manifest=self.path.relative_to(self.root).as_posix(), condition='candidate')
+        for budget, merged in ((180, False), (None, True)):
+            with self.subTest(original_budget=budget):
+                # An uncapped execution group never merges into a capped arm, and merges into an uncapped one.
+                self.write([case], auriga_config={'model': dict(uncapped['model'], max_completed_responses=budget)})
+                recovery = self.execution_manifest('recovery', [case], auriga_config=uncapped)
+                atomic_json(self.root / 'service' / 'experiment-groups.json',
+                            dict(groups=[dict(original, execution_groups=[recovery])]))
+                result = self.snapshot()
+                self.assertEqual([error['error'] for error in result['errors']],
+                                 [] if merged else ['comparison_execution_merge_conflict'])
+                self.assertEqual(len(result['groups']), 1 if merged else 2)
+
     def test_unscored_zero_and_scored_zero_stay_distinct(self):
         self.write([self.run_case('unscored', 'candidate', self.protocol[0], 0, scored=False),
                     self.run_case('zero', 'candidate', self.protocol[1], 0)])

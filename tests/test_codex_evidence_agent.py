@@ -106,11 +106,14 @@ class EvidenceAgentTest(unittest.TestCase):
         self.session.account_ca_bytes = b"fixture CA"
         self.session.account_control = SimpleNamespace(server=SimpleNamespace(server_port=54322), ca_path=account_ca)
         self.session.ipc_base = self.store.root / "ipc"
+        self.session.sandbox_bwrap = "/opt/pinned-bubblewrap/bwrap"   # the actor session's features.sandbox_bwrap
         with mock.patch("auriga.cortex.session.codex_evidence_agent.CodexSandbox") as factory:
             sandbox = factory.return_value
             sandbox.prepare.return_value = (["sandbox-launch"], {})
             client = CodexEvidenceAgent(self.session)._client(lambda _:None, lambda _:None, cwd)
-        self.assertEqual(factory.call_args.kwargs, {"ports": [54321, 54322], "packages": False})
+        # The same bubblewrap as the actor, never the PyPI proxy.
+        self.assertEqual(factory.call_args.kwargs, {"ports": [54321, 54322], "packages": False,
+                                                    "bwrap": "/opt/pinned-bubblewrap/bwrap"})
         self.assertEqual(factory.call_args.args[2:4], (cwd, cwd.parent / "runtime" / "codex-home"))
         self.assertNotEqual(factory.call_args.args[1], self.session.ipc_base)
         self.assertIs(client.sandbox, sandbox)

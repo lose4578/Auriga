@@ -5,6 +5,7 @@ Loopback only (real AurigaMcpServer, FakeMcpClient, real Store); no agent binary
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -513,6 +514,50 @@ class RelayAndCloseTests(Case):
         self.store.set_state("runtime", "model_requests", dict(counting=GENERATION_COUNTING, completed_calls=180))
         with self.assertRaisesRegex(ValueError, "^episode_model_request_limit_exhausted$"):
             session._relay_budget()
+
+    def test_configured_budget_rules_and_ledger_limit(self):
+        session = self.session()
+        session.config = Config.from_dict({"model": {"max_completed_responses": 100}})
+        self.assertEqual(session._relay_budget()[0], 0)
+        self.store.set_state("runtime", "model_requests", dict(counting=GENERATION_COUNTING, completed_calls=99,
+                                                               limit=100, transport_recovery=dict(policy=None)))
+        self.assertEqual(session._relay_budget(), (99, 0, None))
+        self.store.set_state("runtime", "model_requests", dict(counting=GENERATION_COUNTING, completed_calls=100,
+                                                               limit=100))
+        with self.assertRaisesRegex(ValueError, "^episode_model_request_limit_exhausted$"):
+            session._relay_budget()
+        # A ledger started under another budget (no recorded limit = the default 180) cannot resume.
+        for recorded in ({"limit": 180}, {}):
+            with self.subTest(recorded=recorded):
+                self.store.set_state("runtime", "model_requests", dict(recorded, counting=GENERATION_COUNTING,
+                                                                       completed_calls=1))
+                with self.assertRaisesRegex(ValueError, "^resume_model_budget_limit_changed"):
+                    session._relay_budget()
+        session.model_proxy = SimpleNamespace(request_count=1, attempt_count=1, transport_blocked=False,
+                                              blocked_error=None, transport_recovery_summary=dict(policy=None))
+        session._relay_used, session._relay_attempts, session._attempt_usage = 0, 0, {}
+        session._model_event(dict(kind="fixture"))
+        self.assertEqual(self.store.read_state("runtime", "model_requests")["limit"], 100)
+        session.model_proxy = None
+        self.store.set_state("runtime", "model_requests", dict(counting=GENERATION_COUNTING, completed_calls=70,
+                                                               limit=100, transport_recovery=dict(policy=None)))
+        proxy = session._start_relay("http://127.0.0.1:9", upstream_auth_headers={"x-api-key": "host-secret"},
+                                     request_projection=lambda request: request, default_thread_id="thread-1",
+                                     image_settings=dict(reuse_exact_images=False, trim_oversized_requests=True,
+                                                         trim_max_inline_images=0))
+        self.addCleanup(proxy.close)
+        self.assertEqual(proxy.max_requests, 30)
+        self.assertFalse(proxy.http_503_provider_unavailable)
+
+    def test_start_relay_passes_the_http_503_switch(self):
+        session = self.session()
+        session.config = Config.from_dict({"model": {"http_503_provider_unavailable": True}})
+        proxy = session._start_relay("http://127.0.0.1:9", upstream_auth_headers={"x-api-key": "host-secret"},
+                                     request_projection=lambda request: request, default_thread_id="thread-1",
+                                     image_settings=dict(reuse_exact_images=False, trim_oversized_requests=True,
+                                                         trim_max_inline_images=0))
+        self.addCleanup(proxy.close)
+        self.assertTrue(proxy.http_503_provider_unavailable)
 
     def test_start_relay_builds_the_budgeted_proxy(self):
         session = self.session()

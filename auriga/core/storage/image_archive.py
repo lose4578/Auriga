@@ -56,12 +56,20 @@ def compact_images(store):
     for capture in (store.root / "private/robot/observations").glob("raw-*/*"):
         if (capture.is_file() and not capture.is_symlink() and capture.resolve().is_relative_to(store.root)):
             captures[hashlib.sha256(capture.read_bytes()).hexdigest()].append(capture)
+    # storage.progress_frames='exposed_only' (W2): declared elisions have no
+    # original bytes left to archive; they stay counted as elided, not archived.
+    from .frame_retention import elided_artifacts
+    elided, skipped_elided = set(elided_artifacts(store)), 0
     for observation in store.records("observation"):
         for camera in observation["cameras"]:
             ref = camera["rgb_ref"]
             info, path = store.artifact(ref)
             key = info["storage_key"]
             if key in seen or info["kind"] != "rgb" or info["access_scope"] != "actor":
+                continue
+            if info["artifact_id"] in elided and not path.exists():
+                seen.add(key)
+                skipped_elided += 1
                 continue
             seen.add(key)
             # Never remove shared content that also backs a non-RGB artifact.
@@ -148,5 +156,7 @@ def compact_images(store):
         segments[video]["source_bytes"] += info["byte_size"]
     result["segments"] = list(segments.values())
     result["archive_bytes"] = sum(segment["archive_bytes"] for segment in result["segments"])
+    if skipped_elided:
+        result["elided_skipped"] = skipped_elided
     store.set_state("runtime", "image_archive", result)
     return result

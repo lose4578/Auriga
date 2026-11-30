@@ -63,11 +63,12 @@ class ActorIsolationTest(unittest.TestCase):
                 store.close()
 
     def test_resume_rejects_sandbox_mode_changes_before_starting_processes(self):
-        for enabled, previous in ((True, 'disabled'), (False, ACTOR_ISOLATION)):
-            with self.subTest(enabled=enabled), tempfile.TemporaryDirectory() as temporary:
+        for features, previous in (({'sandbox_enabled': True}, 'disabled'), ({'sandbox_enabled': False}, ACTOR_ISOLATION),
+                                   ({'sandbox_enabled': True, 'sandbox_package_egress': False}, ACTOR_ISOLATION)):
+            with self.subTest(features=features), tempfile.TemporaryDirectory() as temporary:
                 store = Store(temporary, IDENTITY)
                 session = CodexSession(store.root, store, lambda _: {},
-                    config=Config.from_dict({'features': {'sandbox_enabled': enabled}}))
+                    config=Config.from_dict({'features': features}))
                 store.set_state('runtime', 'codex', {'isolation': previous})
                 try:
                     with patch.object(session, '_stop_previous_owned_processes') as stop:

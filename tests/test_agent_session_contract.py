@@ -232,7 +232,8 @@ class FactoryTests(StoreCase):
 
     def test_requirements_are_a_no_op_for_codex(self):
         for document in ({}, {'features': {'sandbox_enabled': True, 'lean_projection': True,
-                                           'visual_review_model': 'gpt-6.1-sol', 'self_briefing': True},
+                                           'visual_review_model': 'gpt-6.1-sol', 'self_briefing': True,
+                                           'sandbox_package_egress': False},
                               'model': {'effort': 'ultra'}}):
             self.assertIsNone(factory.backend_requirements(Config.from_dict(document)))
         self.assertIsNone(factory.backend_requirements(SimpleNamespace()))  # config without an agent section
@@ -245,6 +246,11 @@ class FactoryTests(StoreCase):
              'lean_projection_requires_codex_backend'),
             ('opencode', {'features': {**quiet, 'sandbox_enabled': True}}, 'opencode_upstream_incomplete'),
             ('opencode', {'features': {**quiet, 'lean_projection': True}}, 'lean_projection_requires_codex_backend'),
+            # Only the Codex sandbox runs without the PyPI proxy.
+            ('claude_code', {'features': {**quiet, 'sandbox_enabled': True, 'sandbox_package_egress': False}},
+             'sandbox_package_egress_requires_codex_backend'),
+            ('opencode', {'features': {**quiet, 'sandbox_enabled': True, 'sandbox_package_egress': False}},
+             'sandbox_package_egress_requires_codex_backend'),
             ('opencode', {'features': {'self_briefing': True}}, 'opencode_upstream_incomplete'),
             ('claude_code', {'features': {'self_briefing': False, 'visual_review_model': 'gpt-6.1-sol'}},
              'evidence_upstream_required_for_visual_review_model'),

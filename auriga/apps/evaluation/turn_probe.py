@@ -22,6 +22,7 @@ import time
 from types import SimpleNamespace
 
 from ...cortex.context.actor_instructions import instructions as actor_instructions
+from ...robot.backends.factory import actor_harness_source
 from ...core.presentation.actor_output import ActorOutput
 from ...core.presentation.actor_presentation import ActorPresentation
 from .checkpoint import (
@@ -187,6 +188,8 @@ def _build_developer_instructions(slice_dir: Path, store: Store, cfg: Config, pr
         handoff["text"],
         source_root=None if cfg.features.sandbox_enabled else slice_dir / "private" / "actor-source",
         operation_memory="operation_memory" not in cfg.features.disabled_tools,
+        harness_source=actor_harness_source(cfg.backend.environment),
+        package_install=cfg.features.sandbox_package_egress,
     )
     instructions += obs3d_instructions(cfg.features)
     if getattr(cfg.features, "pose_skill", False):

@@ -8,6 +8,7 @@ idna==3.20
 jsonschema-specifications==2025.9.1
 jsonschema==4.26.0
 multidict==6.9.1
+msgpack==1.2.4
 numpy==2.5.3
 openai-codex-cli-bin==0.160.0
 openai-codex==0.160.0

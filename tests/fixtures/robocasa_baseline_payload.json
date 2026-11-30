@@ -1,0 +1,1569 @@
+{
+ "cases": {
+  "ArrangeTea_s2": {
+   "cell": {
+    "instruction": "Pick the kettle from the counter and place it on the tray. Then pick the mug from the cabinet and place it on the tray. Then close the cabinet doors.",
+    "map_window_steps": 25,
+    "seed": 2,
+    "task": "ArrangeTea"
+   },
+   "first_turn": {
+    "effort": "high",
+    "input": [
+     {
+      "text": "Complete the following native RoboCasa365 task: Pick the kettle from the counter and place it on the tray. Then pick the mug from the cabinet and place it on the tray. Then close the cabinet doors.\nUse permitted RGB, measured state and tools; inspect actual feedback. The environment ends execution automatically on its terminal condition. Do not read simulator files or evaluator state.\nCurrent native execution budget: {\"native_steps_limit\":null,\"native_steps_remaining\":null,\"native_steps_used\":null,\"per_request_native_limit\":null,\"semantics\":\"official native steps; separate from tool requests and model-call budget; reserves are not included\",\"source\":\"native_execution_accounting\",\"unknown_values_are_null\":true}",
+      "type": "text"
+     }
+    ],
+    "model": "gpt-6-astra"
+   },
+   "thread_start": {
+    "allowProviderModelFallback": false,
+    "approvalPolicy": "never",
+    "config": {
+     "model_reasoning_effort": "high"
+    },
+    "cwd": "<root>/run/actor",
+    "developerInstructions": "Robot physical information\n{\"available\":false,\"available_robot_ids\":[\"arx-x5\"],\"calibration\":{\"available\":false,\"observation_profile\":\"rgb_proprio_v1\",\"reason\":\"calibration_not_permitted_by_observation_profile\"},\"error\":\"robot_information_unavailable\",\"message\":\"No physical information is registered for this robot.\",\"robot_id\":\"panda-omron\",\"section\":\"default\"}\n\nHarness instructions\n## Task and evidence\nUse the supplied task, images, measured robot state and available tools to complete the task.\nRun autonomously: decide the plan, tool arguments and program action reviews yourself.\nResolve problems and continue without asking for human input or confirmation.\nThe world advances during physical actions, including robot_wait; observations and wall-clock sleep do not advance it.\nRuntime capabilities are supplied below. Use their coordinate conventions and limits.\nDo not read hidden object state, evaluator internals or private task assets.\n\n## Task plan and current concerns\nBefore your first physical action, use the initial RGB and measured robot state\nto understand the task. You may first observe, inspect geometry, retrieve relevant\nexperience or preview motions; these do not advance the world. Then submit an\nordinary-language task_plan. Keep it brief; useful headings are Task understanding\n(the task, scene and uncertain assumptions) and Approach + completion (rough order\nand visible completion evidence). For an unknown demonstration, plan to observe it\nbefore choosing later actions. Waiting advances simulation and needs this plan too.\nWhen planning, record the few concerns that matter now in attention: concern is a\nquestion, unresolved prerequisite or choice; check is the expected visible evidence\nand how to adjust if it disagrees or never appears; when is before work that relies\non it. Leave it empty when none apply. If a material task-result prerequisite is\nunresolved and a later decision depends on it, keep one to three short ledger\nrows for the expected event, current permitted basis and next distinguishing check.\nEvery initial task_plan submission must include ledger explicitly: use ledger: [] when\nno material prerequisite is unresolved. On updates, omit ledger only when it is unchanged;\ninclude the replacement ledger whenever an entry's expected, status, basis or next_check changes.\nSelect relevant experience without filling every row or inventing geometry.\nKeep unresolved concerns that still affect the task. Revise or remove them when\nevidence resolves them, a stated reinterpretation corrects the earlier judgment,\nor they no longer matter; briefly record that basis in ordinary prose. Reusing the\nsame observation is valid when correcting an interpretation, not proof the world changed.\nThe Harness preserves the current saved plan, attention and ledger when context is\ncompacted. Reassess them against fresh feedback; saved judgments are not evidence.\nPrefer evidence from the final observation of normal task-progress actions. Add a\nseparate probe only when missing evidence affects the next decision.\nThe task plan is provisional understanding, not an executable script. Adapt your\nactions freely. After evidence contradicts a ledger row, change the contact, route\nor target mechanism, or state that no distinguishing next step is supported;\nrewriting the same hypothesis is not a strategy change. Before repeating an ineffective physical pattern, briefly state\na cause hypothesis and the observation or changed strategy that can distinguish\nit. A short decision and its evidence are enough; no lengthy reasoning narration\nis needed. When task understanding, object roles or the approach changes, update\nplan and any affected attention together; attention-only updates leave plan unchanged.\nFor local concerns, update only attention. Neither needs rewriting after every motion. Concrete\ntargets, arm timing and gripper commands belong in robot_action.\nSubmit requires plan and an explicit ledger (possibly []); update can change plan, attention, ledger or any combination;\nomitted fields are retained and [] clears a list. Ledger entries are short, advisory\nevidence boundaries, not action gates: do not add a probe only to satisfy the ledger.\nSubmit/update returns a short acknowledgement; read retrieves the stored plan,\nattention and ledger entries.\n\n## Tools and execution\nCall the supplied tools directly. Their results contain text and independent images; use the images\nas visual feedback. No JavaScript wrapper, image extraction or base64 printing is needed.\nUse native shell and file tools for computation, files and memory in your working directory.\nCode runs without OS sandbox isolation. Web search is disabled.\nUse program_run for loops that call robot tools. Physical actions must go through the supplied Harness tools.\nPython client.call returns success, kind, data and display contentItems. Read typed data directly:\nfor kind='action', receipt is reply['data']['receipt']; for kind='plan', data holds the preview.\nMissing/untyped data is unknown; never infer execution from display text or success alone.\nprogram_run/program_status forward tool preview/history images\nseparately and return the final observation; do not print image base64 into stdout.\nAwait separate physical-action tool calls\nsequentially. To move both arms together, put their stages in ONE robot_action batch; both arms execute\non its shared timeline. Never execute or retry an action while parsing its return.\nTool success is distinct from physical success.\n\n## Motion planning\nrobot_action is the common interface for arm and gripper motion. Default preview computes a whole batch\nwithout moving: inspect costs, both arms' routes, jaw timing, supplied geometry and current RGB, then\nexecute its plan_id. Use explicit direct mode only when you choose to omit this review round trip.\nAn observe stage or optional checkpoint_after_gripper=true (on a grasp/gripper stage or batch) pauses both arms\nat the stage boundary. Inspect the returned state, then resume the remaining stages with mode='execute' and the same plan_id\nwithout replanning if still valid (do not re-submit already completed stages from the beginning);\nwhen a stage fails or changed targets/routes require replanning from a stage boundary, pass source_plan_id and\nstart_from_stage_id (with optional stage_overrides) to recompile only the remaining stages. Execution never silently replans.\nCompleted stages report objective grip_facts (measured_jaw_before, measured_jaw_after, jaw_delta, measured_aperture_m,\naperture_delta_m; ARX-X5 full open is 0.088 m, closed is 0.0 m). Choose gripper verification from object properties:\nfor rigid objects of known thickness (blocks, bottles, tubes), prefer grip_guard_preset (rigid_object, wide_object, non_empty)\nor custom min_aperture_m/max_aperture_m [0..0.088 m] on a closing jaw stage instead of an unconditional observe checkpoint,\nso an empty grasp (~0.0 m) pauses automatically while a valid grasp continues uninterrupted into lift and placement;\nfor deformable/flexible or very thin objects (cloth corners, thin sheets/rims where a valid pinch closes nearly to 0.0 m),\navoid high aperture thresholds and use thin_object, none, or an explicit checkpoint_after_gripper=true only when visual\nconfirmation is needed before lifting or pulling; omit checkpoints for routine jaw opening or release-and-retract.\nMatch joint-travel bounds to the kinematic span of the maneuver: standard catches unintended 360° wrist winding on short moves;\nwhen a maneuver intentionally rotates the wrist across a wide arc, flips an orientation, or sweeps/stretches a deformable object\nacross the workspace, set joint_travel_preset ('extended' or 'unconstrained') or custom max_joint_travel_rad/max_backtracking_rad.\nStages on each arm are ordered; depends_on adds cross-arm prerequisites. Independent work can overlap.\nRobot-model clearance and 2D overlays do not prove task-object clearance, contact, support or retention.\n\n## Coordinates and timing\nPositions are metres in env_origin. EE targets describe link6 with quaternion_xyzw.\nGrasp targets describe the center BETWEEN opposing fingers at the selected contact section;\nthe tool converts its link6 offset once, so do not add a manual offset. angles_deg=[pitch,roll,yaw]\nare extrinsic world x,y,z rotations from the top-down reference, not conventional absolute Euler angles.\n[0,0,0] points tool +x down and opens the jaws along world -x. contact_region selects pad_center,\nfinger_middle or fingertip; contact_depth_m is the alternative depth toward the palm from pad_center.\nAn omitted arm speed uses this run's default; speed_preset and speed_scale are alternatives.\nUse independent jaw speed settings. Prefer normal clear transit and slower short contact approaches;\nslower commands cost more native steps. during-motion jaw schedules are command timing, not contact detection.\nMatch arrival tolerances and stall guards to the physical clearance of each stage: tolerance_preset defaults to normal\n(10 mm horizontal, 0.15 rad); use coarse (25 mm, 0.35 rad) for free-space transit, approach waypoints or post-release retraction\nwith large clearance; use unconstrained_orientation when wrist rotation around a symmetric target is free; use tight (3 mm, 0.05 rad)\nor custom position_tolerance_m/orientation_tolerance_rad when small-clearance holes, slots or tight nesting require millimetre\nalignment. Set stall_guard_preset='contact_stop' (or max_tracking_divergence_m) on vertical contact descents or press-fit stages\nwhere touching the support/object top is expected to stop Z slightly above the target while horizontal (x, y) is aligned.\n\n## Feedback and next decision\nAction results include actual completion/partial execution and observation. Inspect that before requesting\nanother image or correcting a target. Distinguish planned commands, measured state, and your own object judgments.\nMissing evidence remains unknown. After failure use actual state and the completed range; do not replay completed work.\nFor 3D localization with geometry_query, prefer triangulate across two calibrated views when a 3D object feature is\nmatchable in both; use pixel_plane on demand when a target/destination lies on a known support plane or single-view\nocclusion prevents stereo matching (a single projected point on target_camera_id lies on the source ray and only tests\nthe assumed plane height along the cyan normal-offset band, so use plane_origin_alt_m or triangulate when object top vs\ntable height matters). Both triangulate and pixel_plane return gripper_relative (point_minus_grasp_world_m and\njaw_midplane_normal): for a held object or tool tip, subtract point_minus_grasp_world_m from the destination point to\ncompute the required grasp_position_m at the same gripper orientation.\nThe latest action receipt is already inline; in multi-step recovery or long episodes, use history_list_actions\nwith anchor='failures', 'gripper_commands' or 'events' on demand to compare earlier attempts and measured_delta.\nKeep enough native-step budget for the remaining operation, verification and any task-required final return.\nImages of historical frames retain historical state; current budgets are separately identified.\nUse normal task progress to test your assumptions where possible: a useful approach, lift or withdrawal\ncan also provide evidence. Add a separate probe only if its answer changes the next decision and is not\navailable in existing feedback. Before a long batch, place an observation checkpoint only where later\nstages depend on uncertain earlier outcomes; deterministic independent stages can stay together.\n\n## Programs and reviews\nprogram_run defaults to returning new actions for YOUR review as the main actor, not human approval.\nInspect the returned evidence and autonomously resume with approve/reject; do not wait for a person.\nOnly an explicit allow_direct_actions at program start delegates direct execution for that program.\nProgram work time excludes its own helper-model and main-model review waits; cancellation remains available.\nProgram exit status does not prove its physical actions succeeded. Use client.action(..., require_completed=True)\n(raises ActionIncompleteError on non-completed receipts) or stop loops on failure, pause or lack of progress.\nDirect-action programs do not receive a new model decision between inner actions. Put evidence-dependent\nbranching in the program or return to actor review when judgment is needed; a stored concern is not a monitor.\n## Reusable experience\noperation_memory separates current-task records from reusable cross-task experience. Record useful lessons\nwith action/observation evidence, without duplicating every action log. Recheck shared experience against\nthe current scene; old absolute coordinates and prior success are not current evidence.\n\n## Observation contract\nYour observation contract is RGB from agentview, wrist and navview cameras, the measured end-effector pose, mobile-base pose and gripper finger positions of a PandaOmron mobile manipulator in a RoboCasa365 kitchen. Act with the declared RoboCasa primitives; each returns its result and a fresh observation. back_project_batch and query_world_map read the latest recorded world map. Use the success_criteria and task_progress tools when they are available. robot_action is not available for this backend.\n\n## Run handoff policy\nChoose whether a useful cross-arm transfer should use a stable physical support surface or a direct airborne handoff from current geometry, grasp stability, reachability, both-arm clearance and whole-task cost. Prefer an observed stable table/platform or other suitable physical support when practical; this is a recommendation, not a requirement to place the object down. Airborne handoff remains available when it better fits the visible conditions. Do not add a handoff when the holding arm can already deliver the object well. For supported transfer, lower and release onto sufficient footprint, inspect stable support, clear the giver, then regrasp with the receiver and verify a short lift. For airborne transfer, keep the giver supporting the object through receiver approach/close, inspect fresh evidence of receiver support before any separate giver release, and verify retention during separation. A closed jaw is insufficient. Simultaneous dual-arm movement, independent progression and per-arm queues remain available. Overlap work on different objects or independent preparation when swept volumes are clear; this handoff policy does not impose serial arms or a single-arm preference. Use existing move/gripper/queue tools and matching bounded templates; inspect current RGB between support-changing phases. This is a planning strategy, not a new motion Skill. Transfer preferences concern relocating an object between arms, for example when the working arm cannot reach it. For cooperative manipulation of one difficult object, such as stabilizing or orienting an irregular object, choose table-supported or airborne cooperation from current evidence with no inherent preference; a transfer preference does not prescribe the cooperation method.\n\n## RoboCasa365 domain guidance (native control)\n- Budget: the episode has 100 model requests in total and every tool call costs one. Spend them on robot_action programs that change the scene. Submit task_plan once at the start; update it only when the strategy changes, not after every action. Do not read harness source files.\n- The robot is a mobile-base PandaOmron in a kitchen. Coordinates are world metres; z is up and counter tops are near z 0.9. Base headings are world yaw in radians.\n- Name targets by pixels: give a move/grasp/place/press stage target_px (pixels firmly on the target in the LATEST image of that camera) INSTEAD of position_m, and the robot back-projects them itself (reported as target_position_m). Use back_project_batch only for points you need as numbers (base parking, axis points, line directions); query_world_map finds things within a height band.\n- Put a whole sub-goal in ONE robot_action call. Execution checks reachability of the arm targets before moving and rejects an unreachable program without motion, so preview only to compare alternatives.\n- Reachability (physical): the arm mount is about 0.70 m above the floor plus the torso height (0-0.34 m) and the grip site reaches roughly 0.85 m from it. Objects on the floor are out of reach, so a dropped object usually cannot be recovered.\n- There is no fixture collision model: choose entry poses and routes in free space (transit, via_m), and treat blocked_or_stalled as contact.\n- Every side action and threshold (tolerance, backoff_m, transit, grip_target, grip_guard, carry_check, tuck, probe_m, min_progress_fraction, chunk_deg, stall_guard) is a robot_action field with its default in the contract; results echo the values used (effective_tolerances, effective_params, armed_thresholds). Set grip_target 'fixture_handle' when the jaws hold a handle, knob or lever of a fixture.\n- Each result includes task_progress (live success predicates); the episode ends automatically when the task's _check_success() passes. Use success_criteria to read the exact predicate.\n- object_table(labels) returns SAM masks lifted to world-map 3D; labels are your own noun phrases.\nRobot runtime capabilities\n{\"action_budget\":{\"native_step_limit\":null,\"source\":\"robocasa_ignore_done\"},\"backend\":\"robocasa_mujoco\",\"backend_primitives\":[\"robot_stages\"],\"backend_queries\":[\"back_project_batch\",\"query_world_map\",\"preview_stages\",\"success_criteria\",\"task_progress\",\"lift_masks\"],\"capabilities_delivery\":{\"read_full\":{\"detail\":\"full\",\"tool\":\"robot_capabilities\"},\"scope\":\"current_model_context\",\"status\":\"inline\"},\"clock_policy\":\"physics advances only inside primitive execution\",\"current_action_budget\":{\"native_steps_limit\":null,\"native_steps_remaining\":null,\"native_steps_used\":null,\"per_request_native_limit\":null,\"semantics\":\"official native steps; separate from tool requests and model-call budget; reserves are not included\",\"source\":\"native_execution_accounting\",\"unknown_values_are_null\":true},\"data_origin\":\"robocasa_runtime\",\"dual_arm\":false,\"effectors\":[{\"dof\":7,\"gripper\":\"parallel_jaw\",\"name\":\"right\"}],\"environment\":\"robocasa\",\"frame_id\":\"robocasa_world\",\"handoff_policy\":{\"airborne_handoff\":true,\"enforcement\":\"actor_instruction_and_named_template_gate; raw pose tools do not infer object identity or support\",\"handoff_preference\":\"surface\",\"simultaneous_dual_arm\":\"unchanged\",\"strategy\":\"prefer_surface\",\"version\":\"handoff-policy-v3\"},\"limits_profile\":\"robocasa-native-v1\",\"max_timeout_s\":3600,\"mobile_base\":true,\"modes\":[\"absolute\"],\"motion_review_enabled\":false,\"object_table\":{\"available\":true,\"cameras\":[\"agentview\",\"wrist\",\"navview\"],\"map_window_steps\":25,\"pixel_order\":\"[row, col], row 0 = top of the published image\",\"source\":\"sam31_text_masks+rpent_world_map\"},\"observation_profile\":\"rgb_proprio_v1\",\"observation_profiles\":[\"rgb_proprio_v1\"],\"path_kinds\":[],\"robot_model_id\":\"panda-omron\",\"runtime_protocol\":\"robocasa-native-v1\",\"seed\":2,\"split\":\"target\",\"stage_execution\":\"The entire batch is planned before dispatch. Planning failure executes nothing; physical failure can leave partial execution. Independent arm stages overlap; depends_on and observe express synchronization.\",\"task\":\"ArrangeTea\",\"tcp_config_id\":\"panda-omron-eef-v1\",\"torso\":true,\"unified_action\":{\"available\":false,\"reason\":\"robocasa_uses_backend_primitives\"},\"vision_compare_enabled\":true,\"world_kind\":\"observed\"}\nCalibration, when available, is anchored to its observation, not a substitute for current measured motion. robot_information can repeat these inputs, calibration rereads the latest published camera/base calibration, and section=all returns the detailed physical reference. geometry_image is an optional illustrative drawing, not live visual evidence.",
+    "model": "gpt-6-astra",
+    "modelProvider": "auriga_model_proxy",
+    "sandbox": "danger-full-access"
+   }
+  },
+  "CloseFridge_s2": {
+   "cell": {
+    "instruction": "Close the fridge door.",
+    "map_window_steps": 25,
+    "seed": 2,
+    "task": "CloseFridge"
+   },
+   "first_turn": {
+    "effort": "high",
+    "input": [
+     {
+      "text": "Complete the following native RoboCasa365 task: Close the fridge door.\nUse permitted RGB, measured state and tools; inspect actual feedback. The environment ends execution automatically on its terminal condition. Do not read simulator files or evaluator state.\nCurrent native execution budget: {\"native_steps_limit\":null,\"native_steps_remaining\":null,\"native_steps_used\":null,\"per_request_native_limit\":null,\"semantics\":\"official native steps; separate from tool requests and model-call budget; reserves are not included\",\"source\":\"native_execution_accounting\",\"unknown_values_are_null\":true}",
+      "type": "text"
+     }
+    ],
+    "model": "gpt-6-astra"
+   },
+   "thread_start": {
+    "allowProviderModelFallback": false,
+    "approvalPolicy": "never",
+    "config": {
+     "model_reasoning_effort": "high"
+    },
+    "cwd": "<root>/run/actor",
+    "developerInstructions": "Robot physical information\n{\"available\":false,\"available_robot_ids\":[\"arx-x5\"],\"calibration\":{\"available\":false,\"observation_profile\":\"rgb_proprio_v1\",\"reason\":\"calibration_not_permitted_by_observation_profile\"},\"error\":\"robot_information_unavailable\",\"message\":\"No physical information is registered for this robot.\",\"robot_id\":\"panda-omron\",\"section\":\"default\"}\n\nHarness instructions\n## Task and evidence\nUse the supplied task, images, measured robot state and available tools to complete the task.\nRun autonomously: decide the plan, tool arguments and program action reviews yourself.\nResolve problems and continue without asking for human input or confirmation.\nThe world advances during physical actions, including robot_wait; observations and wall-clock sleep do not advance it.\nRuntime capabilities are supplied below. Use their coordinate conventions and limits.\nDo not read hidden object state, evaluator internals or private task assets.\n\n## Task plan and current concerns\nBefore your first physical action, use the initial RGB and measured robot state\nto understand the task. You may first observe, inspect geometry, retrieve relevant\nexperience or preview motions; these do not advance the world. Then submit an\nordinary-language task_plan. Keep it brief; useful headings are Task understanding\n(the task, scene and uncertain assumptions) and Approach + completion (rough order\nand visible completion evidence). For an unknown demonstration, plan to observe it\nbefore choosing later actions. Waiting advances simulation and needs this plan too.\nWhen planning, record the few concerns that matter now in attention: concern is a\nquestion, unresolved prerequisite or choice; check is the expected visible evidence\nand how to adjust if it disagrees or never appears; when is before work that relies\non it. Leave it empty when none apply. If a material task-result prerequisite is\nunresolved and a later decision depends on it, keep one to three short ledger\nrows for the expected event, current permitted basis and next distinguishing check.\nEvery initial task_plan submission must include ledger explicitly: use ledger: [] when\nno material prerequisite is unresolved. On updates, omit ledger only when it is unchanged;\ninclude the replacement ledger whenever an entry's expected, status, basis or next_check changes.\nSelect relevant experience without filling every row or inventing geometry.\nKeep unresolved concerns that still affect the task. Revise or remove them when\nevidence resolves them, a stated reinterpretation corrects the earlier judgment,\nor they no longer matter; briefly record that basis in ordinary prose. Reusing the\nsame observation is valid when correcting an interpretation, not proof the world changed.\nThe Harness preserves the current saved plan, attention and ledger when context is\ncompacted. Reassess them against fresh feedback; saved judgments are not evidence.\nPrefer evidence from the final observation of normal task-progress actions. Add a\nseparate probe only when missing evidence affects the next decision.\nThe task plan is provisional understanding, not an executable script. Adapt your\nactions freely. After evidence contradicts a ledger row, change the contact, route\nor target mechanism, or state that no distinguishing next step is supported;\nrewriting the same hypothesis is not a strategy change. Before repeating an ineffective physical pattern, briefly state\na cause hypothesis and the observation or changed strategy that can distinguish\nit. A short decision and its evidence are enough; no lengthy reasoning narration\nis needed. When task understanding, object roles or the approach changes, update\nplan and any affected attention together; attention-only updates leave plan unchanged.\nFor local concerns, update only attention. Neither needs rewriting after every motion. Concrete\ntargets, arm timing and gripper commands belong in robot_action.\nSubmit requires plan and an explicit ledger (possibly []); update can change plan, attention, ledger or any combination;\nomitted fields are retained and [] clears a list. Ledger entries are short, advisory\nevidence boundaries, not action gates: do not add a probe only to satisfy the ledger.\nSubmit/update returns a short acknowledgement; read retrieves the stored plan,\nattention and ledger entries.\n\n## Tools and execution\nCall the supplied tools directly. Their results contain text and independent images; use the images\nas visual feedback. No JavaScript wrapper, image extraction or base64 printing is needed.\nUse native shell and file tools for computation, files and memory in your working directory.\nCode runs without OS sandbox isolation. Web search is disabled.\nUse program_run for loops that call robot tools. Physical actions must go through the supplied Harness tools.\nPython client.call returns success, kind, data and display contentItems. Read typed data directly:\nfor kind='action', receipt is reply['data']['receipt']; for kind='plan', data holds the preview.\nMissing/untyped data is unknown; never infer execution from display text or success alone.\nprogram_run/program_status forward tool preview/history images\nseparately and return the final observation; do not print image base64 into stdout.\nAwait separate physical-action tool calls\nsequentially. To move both arms together, put their stages in ONE robot_action batch; both arms execute\non its shared timeline. Never execute or retry an action while parsing its return.\nTool success is distinct from physical success.\n\n## Motion planning\nrobot_action is the common interface for arm and gripper motion. Default preview computes a whole batch\nwithout moving: inspect costs, both arms' routes, jaw timing, supplied geometry and current RGB, then\nexecute its plan_id. Use explicit direct mode only when you choose to omit this review round trip.\nAn observe stage or optional checkpoint_after_gripper=true (on a grasp/gripper stage or batch) pauses both arms\nat the stage boundary. Inspect the returned state, then resume the remaining stages with mode='execute' and the same plan_id\nwithout replanning if still valid (do not re-submit already completed stages from the beginning);\nwhen a stage fails or changed targets/routes require replanning from a stage boundary, pass source_plan_id and\nstart_from_stage_id (with optional stage_overrides) to recompile only the remaining stages. Execution never silently replans.\nCompleted stages report objective grip_facts (measured_jaw_before, measured_jaw_after, jaw_delta, measured_aperture_m,\naperture_delta_m; ARX-X5 full open is 0.088 m, closed is 0.0 m). Choose gripper verification from object properties:\nfor rigid objects of known thickness (blocks, bottles, tubes), prefer grip_guard_preset (rigid_object, wide_object, non_empty)\nor custom min_aperture_m/max_aperture_m [0..0.088 m] on a closing jaw stage instead of an unconditional observe checkpoint,\nso an empty grasp (~0.0 m) pauses automatically while a valid grasp continues uninterrupted into lift and placement;\nfor deformable/flexible or very thin objects (cloth corners, thin sheets/rims where a valid pinch closes nearly to 0.0 m),\navoid high aperture thresholds and use thin_object, none, or an explicit checkpoint_after_gripper=true only when visual\nconfirmation is needed before lifting or pulling; omit checkpoints for routine jaw opening or release-and-retract.\nMatch joint-travel bounds to the kinematic span of the maneuver: standard catches unintended 360° wrist winding on short moves;\nwhen a maneuver intentionally rotates the wrist across a wide arc, flips an orientation, or sweeps/stretches a deformable object\nacross the workspace, set joint_travel_preset ('extended' or 'unconstrained') or custom max_joint_travel_rad/max_backtracking_rad.\nStages on each arm are ordered; depends_on adds cross-arm prerequisites. Independent work can overlap.\nRobot-model clearance and 2D overlays do not prove task-object clearance, contact, support or retention.\n\n## Coordinates and timing\nPositions are metres in env_origin. EE targets describe link6 with quaternion_xyzw.\nGrasp targets describe the center BETWEEN opposing fingers at the selected contact section;\nthe tool converts its link6 offset once, so do not add a manual offset. angles_deg=[pitch,roll,yaw]\nare extrinsic world x,y,z rotations from the top-down reference, not conventional absolute Euler angles.\n[0,0,0] points tool +x down and opens the jaws along world -x. contact_region selects pad_center,\nfinger_middle or fingertip; contact_depth_m is the alternative depth toward the palm from pad_center.\nAn omitted arm speed uses this run's default; speed_preset and speed_scale are alternatives.\nUse independent jaw speed settings. Prefer normal clear transit and slower short contact approaches;\nslower commands cost more native steps. during-motion jaw schedules are command timing, not contact detection.\nMatch arrival tolerances and stall guards to the physical clearance of each stage: tolerance_preset defaults to normal\n(10 mm horizontal, 0.15 rad); use coarse (25 mm, 0.35 rad) for free-space transit, approach waypoints or post-release retraction\nwith large clearance; use unconstrained_orientation when wrist rotation around a symmetric target is free; use tight (3 mm, 0.05 rad)\nor custom position_tolerance_m/orientation_tolerance_rad when small-clearance holes, slots or tight nesting require millimetre\nalignment. Set stall_guard_preset='contact_stop' (or max_tracking_divergence_m) on vertical contact descents or press-fit stages\nwhere touching the support/object top is expected to stop Z slightly above the target while horizontal (x, y) is aligned.\n\n## Feedback and next decision\nAction results include actual completion/partial execution and observation. Inspect that before requesting\nanother image or correcting a target. Distinguish planned commands, measured state, and your own object judgments.\nMissing evidence remains unknown. After failure use actual state and the completed range; do not replay completed work.\nFor 3D localization with geometry_query, prefer triangulate across two calibrated views when a 3D object feature is\nmatchable in both; use pixel_plane on demand when a target/destination lies on a known support plane or single-view\nocclusion prevents stereo matching (a single projected point on target_camera_id lies on the source ray and only tests\nthe assumed plane height along the cyan normal-offset band, so use plane_origin_alt_m or triangulate when object top vs\ntable height matters). Both triangulate and pixel_plane return gripper_relative (point_minus_grasp_world_m and\njaw_midplane_normal): for a held object or tool tip, subtract point_minus_grasp_world_m from the destination point to\ncompute the required grasp_position_m at the same gripper orientation.\nThe latest action receipt is already inline; in multi-step recovery or long episodes, use history_list_actions\nwith anchor='failures', 'gripper_commands' or 'events' on demand to compare earlier attempts and measured_delta.\nKeep enough native-step budget for the remaining operation, verification and any task-required final return.\nImages of historical frames retain historical state; current budgets are separately identified.\nUse normal task progress to test your assumptions where possible: a useful approach, lift or withdrawal\ncan also provide evidence. Add a separate probe only if its answer changes the next decision and is not\navailable in existing feedback. Before a long batch, place an observation checkpoint only where later\nstages depend on uncertain earlier outcomes; deterministic independent stages can stay together.\n\n## Programs and reviews\nprogram_run defaults to returning new actions for YOUR review as the main actor, not human approval.\nInspect the returned evidence and autonomously resume with approve/reject; do not wait for a person.\nOnly an explicit allow_direct_actions at program start delegates direct execution for that program.\nProgram work time excludes its own helper-model and main-model review waits; cancellation remains available.\nProgram exit status does not prove its physical actions succeeded. Use client.action(..., require_completed=True)\n(raises ActionIncompleteError on non-completed receipts) or stop loops on failure, pause or lack of progress.\nDirect-action programs do not receive a new model decision between inner actions. Put evidence-dependent\nbranching in the program or return to actor review when judgment is needed; a stored concern is not a monitor.\n## Reusable experience\noperation_memory separates current-task records from reusable cross-task experience. Record useful lessons\nwith action/observation evidence, without duplicating every action log. Recheck shared experience against\nthe current scene; old absolute coordinates and prior success are not current evidence.\n\n## Observation contract\nYour observation contract is RGB from agentview, wrist and navview cameras, the measured end-effector pose, mobile-base pose and gripper finger positions of a PandaOmron mobile manipulator in a RoboCasa365 kitchen. Act with the declared RoboCasa primitives; each returns its result and a fresh observation. back_project_batch and query_world_map read the latest recorded world map. Use the success_criteria and task_progress tools when they are available. robot_action is not available for this backend.\n\n## Run handoff policy\nChoose whether a useful cross-arm transfer should use a stable physical support surface or a direct airborne handoff from current geometry, grasp stability, reachability, both-arm clearance and whole-task cost. Prefer an observed stable table/platform or other suitable physical support when practical; this is a recommendation, not a requirement to place the object down. Airborne handoff remains available when it better fits the visible conditions. Do not add a handoff when the holding arm can already deliver the object well. For supported transfer, lower and release onto sufficient footprint, inspect stable support, clear the giver, then regrasp with the receiver and verify a short lift. For airborne transfer, keep the giver supporting the object through receiver approach/close, inspect fresh evidence of receiver support before any separate giver release, and verify retention during separation. A closed jaw is insufficient. Simultaneous dual-arm movement, independent progression and per-arm queues remain available. Overlap work on different objects or independent preparation when swept volumes are clear; this handoff policy does not impose serial arms or a single-arm preference. Use existing move/gripper/queue tools and matching bounded templates; inspect current RGB between support-changing phases. This is a planning strategy, not a new motion Skill. Transfer preferences concern relocating an object between arms, for example when the working arm cannot reach it. For cooperative manipulation of one difficult object, such as stabilizing or orienting an irregular object, choose table-supported or airborne cooperation from current evidence with no inherent preference; a transfer preference does not prescribe the cooperation method.\n\n## RoboCasa365 domain guidance (native control)\n- Budget: the episode has 100 model requests in total and every tool call costs one. Spend them on robot_action programs that change the scene. Submit task_plan once at the start; update it only when the strategy changes, not after every action. Do not read harness source files.\n- The robot is a mobile-base PandaOmron in a kitchen. Coordinates are world metres; z is up and counter tops are near z 0.9. Base headings are world yaw in radians.\n- Name targets by pixels: give a move/grasp/place/press stage target_px (pixels firmly on the target in the LATEST image of that camera) INSTEAD of position_m, and the robot back-projects them itself (reported as target_position_m). Use back_project_batch only for points you need as numbers (base parking, axis points, line directions); query_world_map finds things within a height band.\n- Put a whole sub-goal in ONE robot_action call. Execution checks reachability of the arm targets before moving and rejects an unreachable program without motion, so preview only to compare alternatives.\n- Reachability (physical): the arm mount is about 0.70 m above the floor plus the torso height (0-0.34 m) and the grip site reaches roughly 0.85 m from it. Objects on the floor are out of reach, so a dropped object usually cannot be recovered.\n- There is no fixture collision model: choose entry poses and routes in free space (transit, via_m), and treat blocked_or_stalled as contact.\n- Every side action and threshold (tolerance, backoff_m, transit, grip_target, grip_guard, carry_check, tuck, probe_m, min_progress_fraction, chunk_deg, stall_guard) is a robot_action field with its default in the contract; results echo the values used (effective_tolerances, effective_params, armed_thresholds). Set grip_target 'fixture_handle' when the jaws hold a handle, knob or lever of a fixture.\n- Each result includes task_progress (live success predicates); the episode ends automatically when the task's _check_success() passes. Use success_criteria to read the exact predicate.\n- object_table(labels) returns SAM masks lifted to world-map 3D; labels are your own noun phrases.\nRobot runtime capabilities\n{\"action_budget\":{\"native_step_limit\":null,\"source\":\"robocasa_ignore_done\"},\"backend\":\"robocasa_mujoco\",\"backend_primitives\":[\"robot_stages\"],\"backend_queries\":[\"back_project_batch\",\"query_world_map\",\"preview_stages\",\"success_criteria\",\"task_progress\",\"lift_masks\"],\"capabilities_delivery\":{\"read_full\":{\"detail\":\"full\",\"tool\":\"robot_capabilities\"},\"scope\":\"current_model_context\",\"status\":\"inline\"},\"clock_policy\":\"physics advances only inside primitive execution\",\"current_action_budget\":{\"native_steps_limit\":null,\"native_steps_remaining\":null,\"native_steps_used\":null,\"per_request_native_limit\":null,\"semantics\":\"official native steps; separate from tool requests and model-call budget; reserves are not included\",\"source\":\"native_execution_accounting\",\"unknown_values_are_null\":true},\"data_origin\":\"robocasa_runtime\",\"dual_arm\":false,\"effectors\":[{\"dof\":7,\"gripper\":\"parallel_jaw\",\"name\":\"right\"}],\"environment\":\"robocasa\",\"frame_id\":\"robocasa_world\",\"handoff_policy\":{\"airborne_handoff\":true,\"enforcement\":\"actor_instruction_and_named_template_gate; raw pose tools do not infer object identity or support\",\"handoff_preference\":\"surface\",\"simultaneous_dual_arm\":\"unchanged\",\"strategy\":\"prefer_surface\",\"version\":\"handoff-policy-v3\"},\"limits_profile\":\"robocasa-native-v1\",\"max_timeout_s\":3600,\"mobile_base\":true,\"modes\":[\"absolute\"],\"motion_review_enabled\":false,\"object_table\":{\"available\":true,\"cameras\":[\"agentview\",\"wrist\",\"navview\"],\"map_window_steps\":25,\"pixel_order\":\"[row, col], row 0 = top of the published image\",\"source\":\"sam31_text_masks+rpent_world_map\"},\"observation_profile\":\"rgb_proprio_v1\",\"observation_profiles\":[\"rgb_proprio_v1\"],\"path_kinds\":[],\"robot_model_id\":\"panda-omron\",\"runtime_protocol\":\"robocasa-native-v1\",\"seed\":2,\"split\":\"target\",\"stage_execution\":\"The entire batch is planned before dispatch. Planning failure executes nothing; physical failure can leave partial execution. Independent arm stages overlap; depends_on and observe express synchronization.\",\"task\":\"CloseFridge\",\"tcp_config_id\":\"panda-omron-eef-v1\",\"torso\":true,\"unified_action\":{\"available\":false,\"reason\":\"robocasa_uses_backend_primitives\"},\"vision_compare_enabled\":true,\"world_kind\":\"observed\"}\nCalibration, when available, is anchored to its observation, not a substitute for current measured motion. robot_information can repeat these inputs, calibration rereads the latest published camera/base calibration, and section=all returns the detailed physical reference. geometry_image is an optional illustrative drawing, not live visual evidence.",
+    "model": "gpt-6-astra",
+    "modelProvider": "auriga_model_proxy",
+    "sandbox": "danger-full-access"
+   }
+  }
+ },
+ "description": "Parameters two cells of the 2026-11-18 baseline run sent to Codex: the first thread/start (dynamicTools stored once, identical in both cells) and the first turn/start. The run's own directory in cwd is replaced by <root>/run and the per-run threadId is removed; the archive was written with sorted object keys, so key order inside these values carries no information.",
+ "dynamic_tools": [
+  {
+   "description": "Save or read this episode's brief ordinary-language task plan, dynamic attention list and short evidence ledger. Submit plan before the first physical action, including a wait, and always include ledger explicitly (use [] when no material prerequisite is unresolved). Suggested plan headings: Task understanding; Approach + completion. Keep only currently relevant concerns, evidence/adjustments and check times in attention. When a material task-result prerequisite is unresolved and a later decision depends on it, keep only one to three short ledger rows. The ledger has at most 3 task prerequisites or expected events with status=pending|supported|contradicted|unknown, a short permitted evidence basis and the next distinguishing check. After contradicted evidence, change the contact, route or target mechanism, or state that no distinguishing next step is supported. It is an advisory decision boundary: completed motion, preview success and closed gripper do not prove an object result, and pending rows do not block useful actions. Add, replace or remove rows as evidence changes, without updating after every motion. Prefer normal task-progress actions' final observations; add a probe only when missing evidence affects the next decision. Plans, attention and ledger are advisory and do not execute or constrain later actions. update accepts plan, attention, ledger or any combination; omitted fields are retained and [] clears a list; when a ledger value changes, include the replacement ledger. Repeating the same field values at the same observation returns status=unchanged without a new revision; the same values at a newer observation record a new judgment source. submit/update return a plan ID and acknowledgement; read returns the current plan, attention, ledger and field-source observation IDs, and accepts only operation. Examples (replace IDs/pixels with actual saved evidence): {\"ledger\":[],\"observation_id\":\"obs_1\",\"operation\":\"submit\",\"plan\":\"Task understanding: move the visible target to its support. Approach + completion: choose a clear grasp and route, release, then verify stable placement.\"} ; {\"attention\":[{\"check\":\"Use visible object-to-finger alignment; if it shifted, adjust the placement approach.\",\"concern\":\"The object may have shifted in the gripper.\",\"when\":\"From the normal transfer action's final observation, before placement.\"}],\"operation\":\"update\"} ; {\"attention\":[],\"operation\":\"update\"} ; {\"operation\":\"read\"}\nInput field guide (use only fields applicable to the selected mode/kind):\ninput: Type: object. Object rules: operation is one of [\"submit\",\"update\",\"read\"] when supplied; only declared fields; all of (if (operation equals \"read\"; requires operation), then (at most 1 fields), otherwise (if (operation equals \"update\"; requires operation), then (at least one of (requires plan | requires attention | requires ledger)), otherwise (requires plan, ledger))).\noperation: Optional submit (default), update or read. submit requires plan and ledger (use [] when none is unresolved). update requires an existing plan and at least one of plan/attention/ledger; repeating the same submitted values against the same observation returns status=unchanged. attention updates require an existing freeform plan. read accepts only operation. Type: string; Allowed: [\"submit\",\"update\",\"read\"].\nplan: Required on submit, optional on update: nonempty ordinary prose up to 16000 characters. Suggested short headings: Task understanding (task, scene, assumptions); Approach + completion (rough order and visible completion evidence). Omission on update preserves it. Omit on read; not an executable stage list. Type: string; Minimum characters: 1; Maximum characters: 16000; Pattern: \"\\\\S\".\nattention: Optional array of at most three concern/check/when entries; keep only currently relevant questions or choices, evidence and adjustments, and check times. Each text is nonempty and at most 1600 characters; excess is rejected, never truncated. Replace the list to reselect concerns; omission on update preserves it, [] explicitly clears it. Omit on read. Type: array; Maximum items: 3.\nattention[]: Type: object. Object rules: requires concern, check, when; only declared fields.\nattention[].concern: Current question, unresolved prerequisite, uncertain assumption or choice that matters for the next decisions. Type: string; Minimum characters: 1; Maximum characters: 1600; Pattern: \"\\\\S\".\nattention[].check: Expected visible evidence and how to adjust if it disagrees or the expected event is absent. Type: string; Minimum characters: 1; Maximum characters: 1600; Pattern: \"\\\\S\".\nattention[].when: When to check; resolve prerequisites before dependent work, preferably using normal task progress feedback. Type: string; Minimum characters: 1; Maximum characters: 1600; Pattern: \"\\\\S\".\nledger: Required on initial submit, including [] when no material prerequisite is unresolved; optional replacement array on update with at most 3 short evidence-boundary entries. When a material task-result prerequisite is unresolved and a later decision depends on it, prefer one to three rows. Each entry requires a unique id, expected visible/measured event, status=pending|supported|contradicted|unknown, short permitted RGB/measured/typed-receipt basis (use unknown when absent), and next_check. Keep pending until the expected event is established; do not claim hidden object truth. After contradicted evidence, change the contact, route or target mechanism, or state that no distinguishing next step is supported. Omission on update preserves it; [] clears it. Pending entries are advisory and do not block actions. Omit on read. Type: array; Maximum items: 3.\nledger[]: Type: object. Object rules: status is one of [\"pending\",\"supported\",\"contradicted\",\"unknown\"]; requires id, expected, status, basis, next_check; only declared fields.\nledger[].id: Short stable reference for one task prerequisite or expected event. Type: string; Minimum characters: 1; Maximum characters: 80; Pattern: \"\\\\S\".\nledger[].expected: Visible or measured event that would establish this task prerequisite. Type: string; Minimum characters: 1; Maximum characters: 800; Pattern: \"\\\\S\".\nledger[].status: Actor-visible evidence state; pending is the default until the event is established. Type: string; Allowed: [\"pending\",\"supported\",\"contradicted\",\"unknown\"].\nledger[].basis: Short permitted RGB, measured-state or typed-receipt fact; use unknown when there is none. Type: string; Minimum characters: 1; Maximum characters: 800; Pattern: \"\\\\S\".\nledger[].next_check: What the next useful action or observation should distinguish. Type: string; Minimum characters: 1; Maximum characters: 800; Pattern: \"\\\\S\".\nobservation_id: Optional on submit/update; defaults to the current episode observation and, when supplied, must match it. Omit on read. Type: string.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "allOf": [
+     {
+      "else": {
+       "else": {
+        "required": [
+         "plan",
+         "ledger"
+        ]
+       },
+       "if": {
+        "properties": {
+         "operation": {
+          "const": "update"
+         }
+        },
+        "required": [
+         "operation"
+        ]
+       },
+       "then": {
+        "anyOf": [
+         {
+          "required": [
+           "plan"
+          ]
+         },
+         {
+          "required": [
+           "attention"
+          ]
+         },
+         {
+          "required": [
+           "ledger"
+          ]
+         }
+        ]
+       }
+      },
+      "if": {
+       "properties": {
+        "operation": {
+         "const": "read"
+        }
+       },
+       "required": [
+        "operation"
+       ]
+      },
+      "then": {
+       "maxProperties": 1
+      }
+     }
+    ],
+    "examples": [
+     {
+      "ledger": [],
+      "observation_id": "obs_1",
+      "operation": "submit",
+      "plan": "Task understanding: move the visible target to its support. Approach + completion: choose a clear grasp and route, release, then verify stable placement."
+     },
+     {
+      "attention": [
+       {
+        "check": "Use visible object-to-finger alignment; if it shifted, adjust the placement approach.",
+        "concern": "The object may have shifted in the gripper.",
+        "when": "From the normal transfer action's final observation, before placement."
+       }
+      ],
+      "operation": "update"
+     },
+     {
+      "attention": [],
+      "operation": "update"
+     },
+     {
+      "operation": "read"
+     }
+    ],
+    "properties": {
+     "attention": {
+      "description": "Optional array of at most three concern/check/when entries; keep only currently relevant questions or choices, evidence and adjustments, and check times. Each text is nonempty and at most 1600 characters; excess is rejected, never truncated. Replace the list to reselect concerns; omission on update preserves it, [] explicitly clears it. Omit on read.",
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "check": {
+         "description": "Expected visible evidence and how to adjust if it disagrees or the expected event is absent.",
+         "maxLength": 1600,
+         "minLength": 1,
+         "pattern": "\\S",
+         "type": "string"
+        },
+        "concern": {
+         "description": "Current question, unresolved prerequisite, uncertain assumption or choice that matters for the next decisions.",
+         "maxLength": 1600,
+         "minLength": 1,
+         "pattern": "\\S",
+         "type": "string"
+        },
+        "when": {
+         "description": "When to check; resolve prerequisites before dependent work, preferably using normal task progress feedback.",
+         "maxLength": 1600,
+         "minLength": 1,
+         "pattern": "\\S",
+         "type": "string"
+        }
+       },
+       "required": [
+        "concern",
+        "check",
+        "when"
+       ],
+       "type": "object"
+      },
+      "maxItems": 3,
+      "type": "array"
+     },
+     "ledger": {
+      "description": "Required on initial submit, including [] when no material prerequisite is unresolved; optional replacement array on update with at most 3 short evidence-boundary entries. When a material task-result prerequisite is unresolved and a later decision depends on it, prefer one to three rows. Each entry requires a unique id, expected visible/measured event, status=pending|supported|contradicted|unknown, short permitted RGB/measured/typed-receipt basis (use unknown when absent), and next_check. Keep pending until the expected event is established; do not claim hidden object truth. After contradicted evidence, change the contact, route or target mechanism, or state that no distinguishing next step is supported. Omission on update preserves it; [] clears it. Pending entries are advisory and do not block actions. Omit on read.",
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "basis": {
+         "description": "Short permitted RGB, measured-state or typed-receipt fact; use unknown when there is none.",
+         "maxLength": 800,
+         "minLength": 1,
+         "pattern": "\\S",
+         "type": "string"
+        },
+        "expected": {
+         "description": "Visible or measured event that would establish this task prerequisite.",
+         "maxLength": 800,
+         "minLength": 1,
+         "pattern": "\\S",
+         "type": "string"
+        },
+        "id": {
+         "description": "Short stable reference for one task prerequisite or expected event.",
+         "maxLength": 80,
+         "minLength": 1,
+         "pattern": "\\S",
+         "type": "string"
+        },
+        "next_check": {
+         "description": "What the next useful action or observation should distinguish.",
+         "maxLength": 800,
+         "minLength": 1,
+         "pattern": "\\S",
+         "type": "string"
+        },
+        "status": {
+         "description": "Actor-visible evidence state; pending is the default until the event is established.",
+         "enum": [
+          "pending",
+          "supported",
+          "contradicted",
+          "unknown"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "id",
+        "expected",
+        "status",
+        "basis",
+        "next_check"
+       ],
+       "type": "object"
+      },
+      "maxItems": 3,
+      "type": "array"
+     },
+     "observation_id": {
+      "description": "Optional on submit/update; defaults to the current episode observation and, when supplied, must match it. Omit on read.",
+      "type": "string"
+     },
+     "operation": {
+      "description": "Optional submit (default), update or read. submit requires plan and ledger (use [] when none is unresolved). update requires an existing plan and at least one of plan/attention/ledger; repeating the same submitted values against the same observation returns status=unchanged. attention updates require an existing freeform plan. read accepts only operation.",
+      "enum": [
+       "submit",
+       "update",
+       "read"
+      ],
+      "type": "string"
+     },
+     "plan": {
+      "description": "Required on submit, optional on update: nonempty ordinary prose up to 16000 characters. Suggested short headings: Task understanding (task, scene, assumptions); Approach + completion (rough order and visible completion evidence). Omission on update preserves it. Omit on read; not an executable stage list.",
+      "maxLength": 16000,
+      "minLength": 1,
+      "pattern": "\\S",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "name": "task_plan",
+   "type": "function"
+  },
+  {
+   "description": "Capture current permitted RGB, same-frame measured joint/EE/gripper state and budgets. Returns observation_id, state/calibration metadata and images. Optional camera_id with roi/scale inspects a zoomed single-view crop of the current observation on demand without advancing simulation or replacing the current observation_id. No hidden object/score access. summary avoids repeating unchanged calibration; full repeats it. Examples (replace IDs/pixels with actual saved evidence): {}\nInput field guide (use only fields applicable to the selected mode/kind):\ninput: Type: object. Object rules: detail is one of [\"summary\",\"full\"] when supplied; only declared fields.\ncamera_id: Camera ID present in the selected observation, such as cam_head or cam_right_wrist. Optional unless roi is supplied or scale differs from 1; omission returns the current views. Type: string.\nroi: Original-image integer pixels [x,y,width,height], fully in bounds; use the recorded crop transform to convert enlarged-image coordinates. Optional crop; requires camera_id and positive width/height. Type: array; Minimum items: 4; Maximum items: 4.\nroi[]: Type: integer.\nscale: Optional integer enlargement 1..4, default 1. A value other than 1 requires camera_id; changes displayed pixels, not source geometry. Type: integer; Default: 1; Minimum (inclusive): 1; Maximum (inclusive): 4.\ndetail: Optional summary/full. Omission uses the actor's configured display default (normally summary) or full for program calls; full repeats original evidence/metadata. Type: string; Allowed: [\"summary\",\"full\"].",
+   "inputSchema": {
+    "additionalProperties": false,
+    "examples": [
+     {}
+    ],
+    "properties": {
+     "camera_id": {
+      "description": "Camera ID present in the selected observation, such as cam_head or cam_right_wrist. Optional unless roi is supplied or scale differs from 1; omission returns the current views.",
+      "type": "string"
+     },
+     "detail": {
+      "description": "Optional summary/full. Omission uses the actor's configured display default (normally summary) or full for program calls; full repeats original evidence/metadata.",
+      "enum": [
+       "summary",
+       "full"
+      ],
+      "type": "string"
+     },
+     "roi": {
+      "description": "Original-image integer pixels [x,y,width,height], fully in bounds; use the recorded crop transform to convert enlarged-image coordinates. Optional crop; requires camera_id and positive width/height.",
+      "items": {
+       "type": "integer"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": "array"
+     },
+     "scale": {
+      "default": 1,
+      "description": "Optional integer enlargement 1..4, default 1. A value other than 1 requires camera_id; changes displayed pixels, not source geometry.",
+      "maximum": 4,
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "name": "robot_observe",
+   "type": "function"
+  },
+  {
+   "description": "Read action history in recorded request order without execution or new observation. Optional anchor ('events', 'failures', 'gripper_commands', 'all') returns a top-level episode overview and compact observation-action-receipt-observation blocks with typed execution/partial/failure evidence, observation IDs, measured_delta across execution_start to result, gripper command locations and explicit evidence gaps. The latest action receipt is already returned inline by robot_action; use anchor='failures', 'gripper_commands' or 'events' on demand during multi-step recovery or long-horizon tasks when you need to compare earlier attempts, check cumulative measured_delta, or audit prior gripper commands before planning the next adjustment. Use robot_action_status detail='full' for an action's full stored request/receipt and history_read_trace for saved traces. Without anchor, summary returns a paged status index with total/next_start; full returns the original complete list and cannot be combined with anchor/start/limit. Examples (replace IDs/pixels with actual saved evidence): {\"anchor\":\"events\",\"limit\":5,\"start\":0} ; {\"limit\":25,\"start\":0}\nInput field guide (use only fields applicable to the selected mode/kind):\ninput: Type: object. Object rules: detail is one of [\"summary\",\"full\"] when supplied; anchor is one of [\"events\",\"failures\",\"gripper_commands\",\"all\"] when supplied; only declared fields.\ndetail: Optional summary (actor default) or full (program default without selectors). anchor selects summary for both callers; full forbids anchor/start/limit. Type: string; Allowed: [\"summary\",\"full\"].\nstart: Optional zero-based offset in the selected results, default 0. Results preserve recorded request order; use returned next_start for another page. Forbidden with full. Type: integer; Minimum (inclusive): 0.\nlimit: Optional page size 1..100, default 5 with anchor or 25 for the plain index; forbidden with full. Anchor pages contain compact complete summaries; use the full-result lookup for original request/receipt fields. Type: integer; Minimum (inclusive): 1; Maximum (inclusive): 100.\nanchor: Optional current-episode interaction selection: events keeps first/latest actions, execution issues and any requested gripper command; failures keeps non-completed or uncertain execution and incomplete stage receipts; gripper_commands keeps requested gripper events even when unexecuted; all keeps every current-episode request. No images are automatically replayed. Omission preserves the original status-index/full-list behavior. Type: string; Allowed: [\"events\",\"failures\",\"gripper_commands\",\"all\"].",
+   "inputSchema": {
+    "additionalProperties": false,
+    "examples": [
+     {
+      "anchor": "events",
+      "limit": 5,
+      "start": 0
+     },
+     {
+      "limit": 25,
+      "start": 0
+     }
+    ],
+    "properties": {
+     "anchor": {
+      "description": "Optional current-episode interaction selection: events keeps first/latest actions, execution issues and any requested gripper command; failures keeps non-completed or uncertain execution and incomplete stage receipts; gripper_commands keeps requested gripper events even when unexecuted; all keeps every current-episode request. No images are automatically replayed. Omission preserves the original status-index/full-list behavior.",
+      "enum": [
+       "events",
+       "failures",
+       "gripper_commands",
+       "all"
+      ],
+      "type": "string"
+     },
+     "detail": {
+      "description": "Optional summary (actor default) or full (program default without selectors). anchor selects summary for both callers; full forbids anchor/start/limit.",
+      "enum": [
+       "summary",
+       "full"
+      ],
+      "type": "string"
+     },
+     "limit": {
+      "description": "Optional page size 1..100, default 5 with anchor or 25 for the plain index; forbidden with full. Anchor pages contain compact complete summaries; use the full-result lookup for original request/receipt fields.",
+      "maximum": 100,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "start": {
+      "description": "Optional zero-based offset in the selected results, default 0. Results preserve recorded request order; use returned next_start for another page. Forbidden with full.",
+      "minimum": 0,
+      "type": "integer"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "name": "history_list_actions",
+   "type": "function"
+  },
+  {
+   "description": "Read saved permitted RGB and capture-time measured state/calibration without advancing simulation. Returns images, observation_is_current and separately identified current budget. camera_id selects one view; roi/scale crop or enlarge it while recording the pixel transform. Historical frames remain historical; full repeats saved geometry metadata. Examples (replace IDs/pixels with actual saved evidence): {\"camera_id\":\"cam_head\",\"observation_id\":\"obs_1\",\"roi\":[100,100,80,60],\"scale\":2}\nInput field guide (use only fields applicable to the selected mode/kind):\ninput: Type: object. Object rules: detail is one of [\"summary\",\"full\"] when supplied; requires observation_id; only declared fields.\nobservation_id: ID of a saved permitted observation. Physical actions require the latest current observation in this episode; copy the returned observation_id, never invent one. Type: string.\ncamera_id: Camera ID present in the selected observation, such as cam_head or cam_right_wrist. Optional unless roi is supplied or scale differs from 1; omission returns the saved views. Type: string.\nroi: Original-image integer pixels [x,y,width,height], fully in bounds; use the recorded crop transform to convert enlarged-image coordinates. Optional crop; requires camera_id and positive width/height. Type: array; Minimum items: 4; Maximum items: 4.\nroi[]: Type: integer.\nscale: Optional integer enlargement 1..4, default 1. A value other than 1 requires camera_id; changes displayed pixels, not source geometry. Type: integer; Minimum (inclusive): 1; Maximum (inclusive): 4.\ndetail: Optional summary/full. Omission uses the actor's configured display default (normally summary) or full for program calls; full repeats original evidence/metadata. Type: string; Allowed: [\"summary\",\"full\"].",
+   "inputSchema": {
+    "additionalProperties": false,
+    "examples": [
+     {
+      "camera_id": "cam_head",
+      "observation_id": "obs_1",
+      "roi": [
+       100,
+       100,
+       80,
+       60
+      ],
+      "scale": 2
+     }
+    ],
+    "properties": {
+     "camera_id": {
+      "description": "Camera ID present in the selected observation, such as cam_head or cam_right_wrist. Optional unless roi is supplied or scale differs from 1; omission returns the saved views.",
+      "type": "string"
+     },
+     "detail": {
+      "description": "Optional summary/full. Omission uses the actor's configured display default (normally summary) or full for program calls; full repeats original evidence/metadata.",
+      "enum": [
+       "summary",
+       "full"
+      ],
+      "type": "string"
+     },
+     "observation_id": {
+      "description": "ID of a saved permitted observation. Physical actions require the latest current observation in this episode; copy the returned observation_id, never invent one.",
+      "type": "string"
+     },
+     "roi": {
+      "description": "Original-image integer pixels [x,y,width,height], fully in bounds; use the recorded crop transform to convert enlarged-image coordinates. Optional crop; requires camera_id and positive width/height.",
+      "items": {
+       "type": "integer"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": "array"
+     },
+     "scale": {
+      "description": "Optional integer enlargement 1..4, default 1. A value other than 1 requires camera_id; changes displayed pixels, not source geometry.",
+      "maximum": 4,
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "observation_id"
+    ],
+    "type": "object"
+   },
+   "name": "history_view_observation",
+   "type": "function"
+  },
+  {
+   "description": "Start bounded Python or resume a job paused for your action review. Start supplies source/source_ref; resume supplies job_id, review_id and approve/reject, without replacing the invocation. Defaults: 180 seconds work time, 1 GiB memory, numerical libraries use one thread; own helper-model/review waits do not consume work time. New robot actions pause for actor review unless allow_direct_actions=true at start. Approve via this tool, never separately execute the program's cached plan. Returns job/process status, broker action summary, authored stdout/stderr, pending review and final observation. Process exit 0 or tool success does not prove robot/task success. In source use from auriga_client import AurigaClient, ActionIncompleteError; client.action(..., require_completed=True) raises ActionIncompleteError (with .receipt and .response) whenever receipt.status != 'completed' so loops stop immediately on failure or pause; client.call(name,args) returns success/kind/data and display contentItems. For kind='action', read r['data']['receipt'] (one receipt level); for kind='plan', data is the preview or planning rejection. Missing/untyped data remains unknown; do not infer execution from display text. client.artifact(ref) returns permitted bytes; print the fields needed for the next decision (IDs, status/reason, measured errors and selected diagnostics), retaining full artifact references for deeper reads. Leave at least 5 seconds between each inner action timeout and remaining program time; inspect partial/unknown execution and missing observations before any further action. Tool calls are not capped; program tools cannot be called recursively from a program. In summary, stdout and stderr retain all available saved log text; no head/tail byte cap removes middle diagnostics. *_truncated and *_excerpt.source_complete report incomplete sources or media omission. Inline image data URLs are replaced by explicit placeholders in summary only; the excerpt reports original byte size, removed-media ranges, and whether its ranges address presentation text. Repeated unchanged log text over 256 bytes from the same job in this model context is omitted with *_delivery.status='unchanged'; process/action/review status is still returned. Read program_status with the returned job_id and detail='full' to repeat logs or include inline media. full always reads all available saved log text, including on repeated calls; displayed references may use aliases. Read stdout_ref/stderr_ref with client.artifact for exact saved bytes. program_run/program_status automatically forward images from read-only or preview program tools (including history views and geometry overlays), alongside pending-review/final-observation images. Images are separate inputImage items; do not print base64 to expose them. Forwarding preserves the returned imageUrl, ROI and labels without re-encoding. visual_feedback links supplementary images to their source tool/call, arguments and saved reply_ref; historical images remain historical. Repeated unchanged supplementary images in the same model context may be omitted in summary with previous_tool_call_id and a full-result lookup; full or a reset model context delivers them again. Examples (replace IDs/pixels with actual saved evidence): {\"operation\":\"start\",\"source\":\"from auriga_client import AurigaClient\\nprint(AurigaClient().call('robot_observe', {})['data']['observation_id'])\"} ; {\"decision\":\"approve\",\"job_id\":\"job_1\",\"operation\":\"resume\",\"review_id\":\"review_1\"}\nInput field guide (use only fields applicable to the selected mode/kind):\ninput: Type: object. Object rules: operation is one of [\"start\",\"resume\"] when supplied; decision is one of [\"approve\",\"reject\"] when supplied; detail is one of [\"summary\",\"full\"] when supplied; only declared fields.\noperation: Optional start (default) or resume. resume accepts operation/job_id/review_id/decision plus optional display detail; source/time/authorization cannot change. Type: string; Allowed: [\"start\",\"resume\"].\nsource: Python source for start, nonempty and at most 128 KiB UTF-8. Use source or source_ref; if both are supplied this literal source takes precedence. Files are relative to this job's isolated workspace. Type: string.\nsource_ref: Optional actor-readable program_source artifact reference for start when source is omitted; the referenced bytes are UTF-8 Python. Type: string.\ntimeout_s: Optional start work-time budget, 1..300 seconds, default 180; excludes this job's own helper-model/action-review waits. Omit on resume. Type: number; Minimum (inclusive): 1; Maximum (inclusive): 300.\nallow_direct_actions: Optional start-only authorization, default false. false pauses new physical requests for actor review; true delegates execution decisions to this invocation only. Omit on resume. Type: boolean; Default: false.\njob_id: Required on resume: existing job returned by program_run/program_status. Omit on start. Type: string.\nreview_id: Required on resume: copy pending_review.review_id for this job's current paused action. Omit on start. Type: string.\ndecision: Required on resume: approve executes the exact reviewed request through the broker, reject returns the rejection to the program. Omit on start. Type: string; Allowed: [\"approve\",\"reject\"].\ndetail: Optional summary/full output display, default summary. summary retains all saved stdout/stderr text after replacing inline image data URLs with placeholders; unchanged logs/supplementary images may be omitted within the current context. full always reads all available saved job/log text and delivers supplementary images again. Displayed references may use aliases; artifact references retain exact saved bytes. Type: string; Allowed: [\"summary\",\"full\"].",
+   "inputSchema": {
+    "additionalProperties": false,
+    "examples": [
+     {
+      "operation": "start",
+      "source": "from auriga_client import AurigaClient\nprint(AurigaClient().call('robot_observe', {})['data']['observation_id'])"
+     },
+     {
+      "decision": "approve",
+      "job_id": "job_1",
+      "operation": "resume",
+      "review_id": "review_1"
+     }
+    ],
+    "properties": {
+     "allow_direct_actions": {
+      "default": false,
+      "description": "Optional start-only authorization, default false. false pauses new physical requests for actor review; true delegates execution decisions to this invocation only. Omit on resume.",
+      "type": "boolean"
+     },
+     "decision": {
+      "description": "Required on resume: approve executes the exact reviewed request through the broker, reject returns the rejection to the program. Omit on start.",
+      "enum": [
+       "approve",
+       "reject"
+      ],
+      "type": "string"
+     },
+     "detail": {
+      "description": "Optional summary/full output display, default summary. summary retains all saved stdout/stderr text after replacing inline image data URLs with placeholders; unchanged logs/supplementary images may be omitted within the current context. full always reads all available saved job/log text and delivers supplementary images again. Displayed references may use aliases; artifact references retain exact saved bytes.",
+      "enum": [
+       "summary",
+       "full"
+      ],
+      "type": "string"
+     },
+     "job_id": {
+      "description": "Required on resume: existing job returned by program_run/program_status. Omit on start.",
+      "type": "string"
+     },
+     "operation": {
+      "description": "Optional start (default) or resume. resume accepts operation/job_id/review_id/decision plus optional display detail; source/time/authorization cannot change.",
+      "enum": [
+       "start",
+       "resume"
+      ],
+      "type": "string"
+     },
+     "review_id": {
+      "description": "Required on resume: copy pending_review.review_id for this job's current paused action. Omit on start.",
+      "type": "string"
+     },
+     "source": {
+      "description": "Python source for start, nonempty and at most 128 KiB UTF-8. Use source or source_ref; if both are supplied this literal source takes precedence. Files are relative to this job's isolated workspace.",
+      "type": "string"
+     },
+     "source_ref": {
+      "description": "Optional actor-readable program_source artifact reference for start when source is omitted; the referenced bytes are UTF-8 Python.",
+      "type": "string"
+     },
+     "timeout_s": {
+      "description": "Optional start work-time budget, 1..300 seconds, default 180; excludes this job's own helper-model/action-review waits. Omit on resume.",
+      "maximum": 300,
+      "minimum": 1,
+      "type": "number"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "name": "program_run",
+   "type": "function"
+  },
+  {
+   "description": "Query or record useful operation experience for any action, including approach, grasp, transport, placement and retreat. Choose scope='task' for this task or 'shared' for cross-task lessons; queries keep the scopes separate. query requires kind and scope; optional operation is an exact case-insensitive category (up to 80 characters), query is search words (up to 200 characters), and limit is an integer 1..30, default 5. record requires kind, scope, operation (up to 80 characters), summary (up to 800 characters), action_ids and observation_ids. Optional conditions is up to 400 characters and is required for shared records; supplied text must be nonblank. Record only a short summary, applicable conditions, operation and actual action/observation IDs. Each ID list requires 1..12 unique recorded IDs, each at most 200 characters; observation_ids must include each action's recorded result observation (input observation only when no result exists). Use only observations linked to those actions; execution facts are read from history. Completed commands do not prove object success. Before reusing shared lessons, inspect current observations and re-localize; never reuse source scene coordinates blindly. request={kind:'help'} shows the fields. Examples (replace IDs/pixels with actual saved evidence): {\"request\":{\"kind\":\"help\"}}\nInput field guide (use only fields applicable to the selected mode/kind):\ninput: Type: object. Object rules: requires request; only declared fields.\nrequest: Required operation-memory request. kind selects help/query/record; scope selects current-task or shared experience. Read the operation_memory description for kind-specific fields and evidence requirements. Type: object.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "examples": [
+     {
+      "request": {
+       "kind": "help"
+      }
+     }
+    ],
+    "properties": {
+     "request": {
+      "description": "Required operation-memory request. kind selects help/query/record; scope selects current-task or shared experience. Read the operation_memory description for kind-specific fields and evidence requirements.",
+      "type": "object"
+     }
+    },
+    "required": [
+     "request"
+    ],
+    "type": "object"
+   },
+   "name": "operation_memory",
+   "type": "function"
+  },
+  {
+   "description": "Back-project MULTIPLE pixels to world XYZ points in a single call. Loads the world map once and queries all pixels — replaces N separate back_project calls. Returns each pixel's world_xyz plus a summary with median_xyz across valid pixels.\n\nUSE THIS for robust object localization: sample 3-8 pixels on the target object and read summary.median_xyz. Maximum 50 pixels per call.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "camera": {
+      "description": "Camera to back-project from (default agentview).",
+      "enum": [
+       "agentview",
+       "navview",
+       "wrist"
+      ],
+      "type": "string"
+     },
+     "pixels": {
+      "description": "List of [row, col] pixel coordinates (max 50)",
+      "items": {
+       "items": {
+        "type": "integer"
+       },
+       "maxItems": 2,
+       "minItems": 2,
+       "type": "array"
+      },
+      "maxItems": 50,
+      "minItems": 1,
+      "type": "array"
+     },
+     "resolution": {
+      "description": "Coordinate system for pixels (default low). Use 'low' for the standard 256x256 world map.",
+      "enum": [
+       "high",
+       "low"
+      ],
+      "type": "string"
+     },
+     "step": {
+      "description": "Depth / world-map step to use (default latest).",
+      "type": [
+       "integer",
+       "null"
+      ]
+     }
+    },
+    "required": [
+     "pixels"
+    ],
+    "type": "object"
+   },
+   "name": "back_project_batch",
+   "type": "function"
+  },
+  {
+   "description": "Query the world map by Z-range / XY region to find objects at specific heights. Loads the world map once, filters pixels by z_min <= z <= z_max, optionally restricts to x_range / y_range, then clusters contiguous pixels into objects.\n\nTYPICAL USES:\n- z_min=0.85, z_max=0.95 -> countertop-height objects\n- z_min=0.0, z_max=0.12, camera='navview' -> walkable floor\n- z_min=0.85, z_max=0.95, x_range=[0,2], y_range=[-3,-1] -> counter objects in a specific quadrant",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "camera": {
+      "description": "Camera world map to query (default agentview).",
+      "enum": [
+       "agentview",
+       "navview",
+       "wrist"
+      ],
+      "type": "string"
+     },
+     "min_cluster_size": {
+      "description": "Minimum pixels per cluster to report (default 10).",
+      "type": "integer"
+     },
+     "resolution": {
+      "description": "World map resolution (default low).",
+      "enum": [
+       "high",
+       "low"
+      ],
+      "type": "string"
+     },
+     "x_range": {
+      "description": "Optional X range [min, max] in meters; null = no filter.",
+      "items": {
+       "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "y_range": {
+      "description": "Optional Y range [min, max] in meters; null = no filter.",
+      "items": {
+       "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": [
+       "array",
+       "null"
+      ]
+     },
+     "z_max": {
+      "description": "Maximum Z in meters (default 0.95 for counter height).",
+      "type": "number"
+     },
+     "z_min": {
+      "description": "Minimum Z in meters (default 0.85 for counter height).",
+      "type": "number"
+     }
+    },
+    "type": "object"
+   },
+   "name": "query_world_map",
+   "type": "function"
+  },
+  {
+   "description": "Move the PandaOmron with an ordered stage program, executed in one call. Put a whole sub-goal in one request (e.g. base, grasp, move, place) to save model calls. Positions are world metres of the grip site between the fingertips; there is no collision model of fixtures or objects, so choose approach/retreat points in free space and treat 'blocked_or_stalled' as contact. mode='preview' checks inverse-kinematic reachability (ik_accept: residual <= 0.03 m and 0.2 rad, the same pair execute's preflight uses) without moving; base/torso stages move a scratch body pose in order. Preview returns status planned|unreachable, ik_accept, assumed_body_pose and per stage {checks [{target, reachable, ik_position_error_m, ik_rotation_error_rad}], effective_tolerances, transit {mode, via_m}, body_pose}. mode='execute' stops at the first failed stage unless continue_on_failure=true and returns status, completed_stages, failed_stage, tcp pose, finger_opening_m, task_progress, a fresh observation and per stage: ok, reason, effective_tolerances, effective_params (side-action values used); motions add position_error_m, rotation_error_rad, travelled_m, final_position_m, path_kind (cartesian, or joint for a reorientation above 0.3 rad), setpoint_bias_m (when payload-sag compensation offset the setpoint), stall_guard (when it stopped the motion), backoff; macros add steps (sub-step results) and transit; closes add grip_target_used and armed_thresholds (with grasp_width_m; a grasp reports them once on the stage); base adds motion_profile (carry while the gripper is closed, else free: speed/acceleration limits), tuck, carry_check; arc/twist add swept_deg (rounds_deg); grip_shift (non-fatal narrowing) and grip_loss (object_dropped|handle_slipped) when they occur. An optional field given on a stage kind it does not act on is ignored rather than rejected: the program still runs and preview/execute list it in ignored_fields [{stage, field, reason}].",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "continue_on_failure": {
+      "description": "Default false.",
+      "type": "boolean"
+     },
+     "mode": {
+      "description": "Default execute.",
+      "enum": [
+       "execute",
+       "preview"
+      ],
+      "type": "string"
+     },
+     "stages": {
+      "description": "Ordered stage program, executed in one call (fields per stage below).",
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "angle_deg": {
+         "description": "deg. arc: |angle| <= 180 about axis_dir; twist: about the finger approach axis (right-hand rule: positive is counter-clockwise looking along the approach), see chunk_deg for large twists.",
+         "maximum": 360,
+         "minimum": -360,
+         "type": "number"
+        },
+        "approach": {
+         "description": "grasp/place: world direction out of the fingers toward the point (default [0,0,-1], top-down). place without approach, jaw_axis and yaw_deg keeps the current grip orientation; its preplace/retreat offsets still follow the default approach.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 3,
+         "minItems": 3,
+         "type": "array"
+        },
+        "axis_dir": {
+         "description": "arc: world axis direction (unitless, normalized). Positive angle_deg turns counter-clockwise about it (right-hand rule).",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 3,
+         "minItems": 3,
+         "type": "array"
+        },
+        "axis_point_m": {
+         "description": "arc: world [x,y,z] m of a point on the rotation axis (e.g. on a door hinge line).",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 3,
+         "minItems": 3,
+         "type": "array"
+        },
+        "backoff_m": {
+         "description": "m, move/move_relative/line/grasp/place/press: retreat distance after a blocked motion (against the motion direction) and after a failed grasp (approach_blocked_short, empty_grasp: against the approach). Default 0.03; 0 keeps the contact pose. Reported as backoff {distance_m, travelled_m} or a 'backoff' sub-step.",
+         "maximum": 0.1,
+         "minimum": 0,
+         "type": "number"
+        },
+        "carry_check": {
+         "additionalProperties": false,
+         "description": "base: before driving with a grasp, lift, hold 10 control steps and read the grip guard; a loss fails insecure_grasp_for_carry without driving. Reported as carry_check {lifted_m, finger_opening_m, grip_shifted, grip_lost, settings}.",
+         "properties": {
+          "enabled": {
+           "description": "Default: true when an 'object' grasp is armed, else false.",
+           "type": "boolean"
+          },
+          "fail_on_grip_shift": {
+           "description": "Default false: a grip_shift during the check is reported but the base drives; true fails insecure_grasp_for_carry on a shift too.",
+           "type": "boolean"
+          },
+          "lift_m": {
+           "description": "m, lift before the hold (default 0.025; skipped when it would end above world z 1.3).",
+           "maximum": 0.1,
+           "minimum": 0,
+           "type": "number"
+          }
+         },
+         "type": "object"
+        },
+        "chunk_deg": {
+         "description": "deg, twist: a twist larger than chunk_deg + 15 ratchets in chunks of this size (turn, open, back off regrasp_backoff_m, unwind the wrist, move back, close with the same grip_target and grip_guard), until within 5 deg of angle_deg. Default 60; 0 or 10-180 (0: one continuous turn). Reports rounds_deg.",
+         "maximum": 180,
+         "minimum": 0,
+         "type": "number"
+        },
+        "command": {
+         "description": "gripper stage: open or close.",
+         "enum": [
+          "open",
+          "close"
+         ],
+         "type": "string"
+        },
+        "delta": {
+         "additionalProperties": false,
+         "description": "base: relative goal in the current base frame (instead of xy/yaw_rad).",
+         "properties": {
+          "forward": {
+           "description": "m along the current base heading (default 0).",
+           "type": "number"
+          },
+          "lateral": {
+           "description": "m to the base's left (default 0).",
+           "type": "number"
+          },
+          "yaw_rad": {
+           "description": "rad, counter-clockwise heading change (default 0).",
+           "type": "number"
+          }
+         },
+         "type": "object"
+        },
+        "delta_m": {
+         "description": "move_relative: world [x,y,z] m offset of the grip site from its current position.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 3,
+         "minItems": 3,
+         "type": "array"
+        },
+        "depth_m": {
+         "description": "m, press: travel past the surface point along -normal (default 0.02).",
+         "maximum": 0.06,
+         "minimum": 0,
+         "type": "number"
+        },
+        "direct": {
+         "description": "Deprecated alias of transit on grasp/place/press: true = 'direct', false = 'auto'. Give transit instead (never both). Accepted as true on move/move_relative/line, which always go straight to their target.",
+         "type": "boolean"
+        },
+        "direction": {
+         "description": "line: world direction of the straight motion (unitless).",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 3,
+         "minItems": 3,
+         "type": "array"
+        },
+        "distance_m": {
+         "description": "m, line: distance along direction.",
+         "exclusiveMinimum": 0,
+         "maximum": 0.6,
+         "type": "number"
+        },
+        "grip_guard": {
+         "additionalProperties": false,
+         "description": "grasp and gripper close: the grip guard armed when the close holds something. While armed, every motion reads the finger opening each step: a loss stops the stage with grip_lost_during_<kind>. A close keeps closing until the opening changes under 0.0003 m/step for 3 steps (at most 40). Place lower/probe treat a narrowing over 0.003 m as support contact. The close/grasp result reports armed_thresholds and grasp_width_m.",
+         "properties": {
+          "drop_below_m": {
+           "description": "m, finger opening below which the grasp counts as lost. Default (omitted) object: max(empty_below_m + 0.002, min(w - 0.012, 0.5 x w)) with w the grasp width (re-armed at the width after a grasp's lift); fixture_handle: empty_below_m + 0.002.",
+           "maximum": 0.1,
+           "minimum": 0,
+           "type": "number"
+          },
+          "drop_consecutive_steps": {
+           "description": "control steps in a row below drop_below_m before the loss is declared (default 3).",
+           "maximum": 20,
+           "minimum": 1,
+           "type": "integer"
+          },
+          "empty_below_m": {
+           "description": "m, a settled close at or below this opening holds nothing (empty_grasp, guard unarmed); also the holding_likely threshold (default 0.005).",
+           "maximum": 0.1,
+           "minimum": 0,
+           "type": "number"
+          },
+          "shift_warn_m": {
+           "description": "m, narrowing below the grasp width reported as a non-fatal grip_shift (the width is then re-recorded). Default object 0.003, fixture_handle 0 (0: no warnings).",
+           "maximum": 0.1,
+           "minimum": 0,
+           "type": "number"
+          }
+         },
+         "type": "object"
+        },
+        "grip_target": {
+         "description": "grasp and gripper close: what the jaws grip. 'object' (default): a loose object (drop -> grip_loss object_dropped; base stages run the carry check and may tuck). 'fixture_handle': a handle/knob/lever attached to a fixture (loss -> handle_slipped; no grip_shift warnings, drop only on near-full closure; base stages neither carry-check nor tuck). Echoed as grip_target_used.",
+         "enum": [
+          "object",
+          "fixture_handle"
+         ],
+         "type": "string"
+        },
+        "gripper": {
+         "description": "move/move_relative/line: gripper command held during the motion (default: unchanged).",
+         "enum": [
+          "open",
+          "close"
+         ],
+         "type": "string"
+        },
+        "handle": {
+         "description": "Deprecated alias (grasp, gripper close): true = grip_target 'fixture_handle', false = 'object'. Give grip_target instead (never both).",
+         "type": "boolean"
+        },
+        "height_m": {
+         "description": "m, torso: lift height.",
+         "maximum": 0.34,
+         "minimum": 0,
+         "type": "number"
+        },
+        "jaw_axis": {
+         "description": "grasp/place/press: world direction the fingers close along (unitless); set it across the thin dimension of the part grasped. Must not be parallel to the approach. Omitted: the jaw turn closest to the current wrist.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 3,
+         "minItems": 3,
+         "type": "array"
+        },
+        "kind": {
+         "description": "move: grip-site pose; move_relative: offset from the current pose; gripper: open/close; grasp: open, [transit], pregrasp, approach, close, lift; place: [transit], preplace, lower (stops on support contact), [probe], release, retreat; line: straight push/pull that may stop on resistance; press: close, [transit], standoff, press, withdraw; base: [carry_check], [tuck], drive; torso: set lift height; wait: hold still; arc: swing the held grip pose about a world axis (hinged doors, lids, levers); twist: rotate the grip about the finger axis (knobs, dials, caps). Every side action (backoff, probe, transit, tuck, carry check, grip guard, stall guard) is a field below with its default; results echo the values used.",
+         "enum": [
+          "move",
+          "move_relative",
+          "gripper",
+          "grasp",
+          "place",
+          "line",
+          "press",
+          "base",
+          "torso",
+          "wait",
+          "arc",
+          "twist"
+         ],
+         "type": "string"
+        },
+        "lift_m": {
+         "description": "m, grasp: vertical lift from the measured grasp point after closing (default 0.08; 0 for a fixture handle you then pull or turn). Does not set grip_target.",
+         "maximum": 0.4,
+         "minimum": 0,
+         "type": "number"
+        },
+        "max_approach_shortfall_m": {
+         "description": "m, grasp: an approach stopped by resistance farther than this from the grasp point fails as approach_blocked_short without closing (default 0.02). Raise it to close on whatever the fingers reached.",
+         "maximum": 0.2,
+         "minimum": 0,
+         "type": "number"
+        },
+        "min_progress_fraction": {
+         "description": "line/arc/twist: ok when stopped by resistance after at least this fraction of distance_m/angle_deg. Defaults: line 0.5, arc 0.6, twist 0.6.",
+         "exclusiveMinimum": 0,
+         "maximum": 1,
+         "type": "number"
+        },
+        "no_backoff": {
+         "description": "Deprecated alias: true = backoff_m 0. Give backoff_m instead.",
+         "type": "boolean"
+        },
+        "normal": {
+         "description": "press: outward surface normal at the button/switch (unitless).",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 3,
+         "minItems": 3,
+         "type": "array"
+        },
+        "orientation": {
+         "anyOf": [
+          {
+           "enum": [
+            "keep",
+            "top_down"
+           ],
+           "type": "string"
+          },
+          {
+           "additionalProperties": false,
+           "properties": {
+            "approach": {
+             "description": "World direction out of the fingers (unitless).",
+             "items": {
+              "type": "number"
+             },
+             "maxItems": 3,
+             "minItems": 3,
+             "type": "array"
+            },
+            "jaw_axis": {
+             "description": "World direction the fingers close along (unitless); preferred over yaw_deg.",
+             "items": {
+              "type": "number"
+             },
+             "maxItems": 3,
+             "minItems": 3,
+             "type": "array"
+            },
+            "quaternion_xyzw": {
+             "description": "Full world orientation of the grip site [x,y,z,w].",
+             "items": {
+              "type": "number"
+             },
+             "maxItems": 4,
+             "minItems": 4,
+             "type": "array"
+            },
+            "yaw_deg": {
+             "description": "deg, jaw turn about the approach.",
+             "type": "number"
+            }
+           },
+           "type": "object"
+          }
+         ],
+         "description": "move/move_relative: tool orientation; default (or 'keep') keeps the current one. 'top_down' = approach [0,0,-1]. {approach[, jaw_axis|yaw_deg]}; jaw_axis or yaw_deg alone keeps the current approach and only turns the jaw; omitted jaw: the turn closest to the current wrist."
+        },
+        "position_m": {
+         "description": "World [x,y,z] m of the grip site (move) or of the grasp/place/press point.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 3,
+         "minItems": 3,
+         "type": "array"
+        },
+        "pregrasp_m": {
+         "description": "m, grasp: entry pose distance back along the approach from the grasp point (default 0.08).",
+         "maximum": 0.3,
+         "minimum": 0,
+         "type": "number"
+        },
+        "preplace_m": {
+         "description": "m, place: entry pose distance back along the approach (default 0.08).",
+         "maximum": 0.3,
+         "minimum": 0,
+         "type": "number"
+        },
+        "probe_axis": {
+         "description": "place: probe direction. 'world_down' (default) or 'approach' (along the place approach, e.g. into a shelf back).",
+         "enum": [
+          "world_down",
+          "approach"
+         ],
+         "type": "string"
+        },
+        "probe_m": {
+         "description": "m, place: when lowering ended without support contact, descend up to this much more searching for it before releasing (default 0.05; 0: no probe). Still no contact: the object stays held, reason no_support_contact.",
+         "maximum": 0.15,
+         "minimum": 0,
+         "type": "number"
+        },
+        "regrasp_backoff_m": {
+         "description": "m, twist ratchet: retreat along the approach before unwinding (default 0.05).",
+         "maximum": 0.15,
+         "minimum": 0,
+         "type": "number"
+        },
+        "release_without_contact": {
+         "description": "place: release even without support contact (e.g. dropping into a bin). Default false.",
+         "type": "boolean"
+        },
+        "retreat_m": {
+         "description": "m, place: retreat distance back along the approach after release (default 0.08).",
+         "maximum": 0.3,
+         "minimum": 0,
+         "type": "number"
+        },
+        "stall_guard": {
+         "additionalProperties": false,
+         "description": "Arm kinds and base: when a motion counts as blocked (progress = position error + 0.1 m/rad x rotation error; base: distance + 0.3 m/rad x heading error). Set on a stage it applies to all its motions except the automatic backoff. A base drive also stops after 30 steps under 25% of the profiled progress and speed (pushing). Reported as stall_guard on the motion that it stopped.",
+         "properties": {
+          "min_progress_m": {
+           "description": "m, improvement of the progress measure that counts as progress (default arm 0.002, base 0.003).",
+           "maximum": 0.05,
+           "minimum": 0.0001,
+           "type": "number"
+          },
+          "window_steps": {
+           "description": "control steps (20 per second) without progress before the motion stops. Defaults: move/line/macro moves 25, press 12, arc/twist waypoints 15, place probe 10; base 40 (free) / 80 (carry).",
+           "maximum": 200,
+           "minimum": 3,
+           "type": "integer"
+          }
+         },
+         "type": "object"
+        },
+        "standoff_m": {
+         "description": "m, press: entry and withdraw distance out along the normal (default 0.06).",
+         "maximum": 0.2,
+         "minimum": 0.01,
+         "type": "number"
+        },
+        "steps": {
+         "description": "wait: control steps to hold still (20 per second; default 10).",
+         "maximum": 100,
+         "minimum": 1,
+         "type": "integer"
+        },
+        "target_px": {
+         "additionalProperties": false,
+         "description": "move/grasp/place/press: INSTEAD of position_m (never both), the median back-projected world point of these pixels (plus offset_m), resolved by the robot at execution. Saves a separate back_project_batch call; the resolved point is reported as target_position_m.",
+         "properties": {
+          "camera": {
+           "description": "Camera whose LATEST image the pixels refer to (default agentview).",
+           "enum": [
+            "agentview",
+            "navview",
+            "wrist"
+           ],
+           "type": "string"
+          },
+          "offset_m": {
+           "description": "World [x,y,z] m offset added to the back-projected point (default [0,0,0]).",
+           "items": {
+            "type": "number"
+           },
+           "maxItems": 3,
+           "minItems": 3,
+           "type": "array"
+          },
+          "pixels": {
+           "description": "[row, col] pixels on the target in the LATEST image of that camera.",
+           "items": {
+            "items": {
+             "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+           },
+           "maxItems": 20,
+           "minItems": 1,
+           "type": "array"
+          }
+         },
+         "required": [
+          "pixels"
+         ],
+         "type": "object"
+        },
+        "tolerance": {
+         "additionalProperties": false,
+         "description": "Per-stage success tolerance (all arm kinds, base, torso). A motion is ok when its final residual is within it; motions converge to 0.5 x the tolerance (or until the stall guard stops them). Tighten for precise insertions or alignment, loosen for compliant contact. Echoed as effective_tolerances in preview rows, stage results and every macro sub-step.",
+         "properties": {
+          "lift_position_m": {
+           "description": "m, grasp only: position tolerance of the lift sub-step (default 0.024).",
+           "exclusiveMinimum": 0,
+           "maximum": 0.5,
+           "type": "number"
+          },
+          "position_m": {
+           "description": "m, final position residual accepted as ok. Defaults: arm kinds 0.012, base (origin xy) 0.06, torso (height) 0.01.",
+           "exclusiveMinimum": 0,
+           "maximum": 0.5,
+           "type": "number"
+          },
+          "rotation_rad": {
+           "description": "rad, arm kinds: final grip-site orientation residual accepted as ok (default 0.12).",
+           "exclusiveMinimum": 0,
+           "maximum": 3.1416,
+           "type": "number"
+          },
+          "yaw_rad": {
+           "description": "rad, base only: heading tolerance (default 0.1).",
+           "exclusiveMinimum": 0,
+           "maximum": 3.1416,
+           "type": "number"
+          }
+         },
+         "type": "object"
+        },
+        "transit": {
+         "description": "grasp/place/press: path to the entry pose (pregrasp/preplace/standoff). 'direct' (default 'direct'): straight from the current pose. 'auto': one waypoint per transit_auto. 'explicit': through via_m in order. Results report transit {mode, via_m}.",
+         "enum": [
+          "direct",
+          "auto",
+          "explicit"
+         ],
+         "type": "string"
+        },
+        "transit_auto": {
+         "additionalProperties": false,
+         "description": "transit 'auto' only: waypoint geometry. The waypoint is dropped when within 0.04 m of either end.",
+         "properties": {
+          "clearance_m": {
+           "description": "m, height of the waypoint above the higher of current and entry grip-site height (default 0.05).",
+           "maximum": 1.5,
+           "minimum": 0,
+           "type": "number"
+          },
+          "min_travel_m": {
+           "description": "m, no waypoint for entries closer than this (default 0.2).",
+           "maximum": 1.5,
+           "minimum": 0,
+           "type": "number"
+          },
+          "radius_m": {
+           "description": "m, horizontal distance from the arm mount the waypoint is pulled in to (default 0.45).",
+           "maximum": 1.5,
+           "minimum": 0,
+           "type": "number"
+          }
+         },
+         "type": "object"
+        },
+        "tuck": {
+         "anyOf": [
+          {
+           "type": "boolean"
+          },
+          {
+           "additionalProperties": false,
+           "properties": {
+            "enabled": {
+             "description": "Default true: tuck when the tuck rule applies (see tuck).",
+             "type": "boolean"
+            },
+            "radius_m": {
+             "description": "m, grip-site horizontal distance from the arm mount after the tuck (default 0.38); only done when the grip site is farther out than max(0.4, radius_m).",
+             "maximum": 0.6,
+             "minimum": 0.2,
+             "type": "number"
+            },
+            "raise_m": {
+             "description": "m, raise of the grip site before pulling in (default 0.04; skipped when it would end above world z 1.3; 0: no raise).",
+             "maximum": 0.15,
+             "minimum": 0,
+             "type": "number"
+            }
+           },
+           "type": "object"
+          }
+         ],
+         "description": "base: before driving, raise the grip site and pull it in toward the arm mount at the same orientation. Applies with the gripper closed or for a turn above 0.3 rad, but not for moves under 0.3 m without such a turn and never while a fixture_handle grasp is held. true/false or {enabled, radius_m, raise_m}; default enabled. Pass false for any grip that must not move relative to the base. Reported as tuck {enabled, radius_m, raise_m, applied, skipped}."
+        },
+        "via_m": {
+         "description": "transit 'explicit' only (required then): world [x,y,z] m waypoints of the grip site, visited in order before the entry pose. Use to route around fixtures.",
+         "items": {
+          "items": {
+           "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+         },
+         "maxItems": 4,
+         "minItems": 1,
+         "type": "array"
+        },
+        "xy": {
+         "description": "base: world [x,y] m goal of the base origin.",
+         "items": {
+          "type": "number"
+         },
+         "maxItems": 2,
+         "minItems": 2,
+         "type": "array"
+        },
+        "yaw_deg": {
+         "description": "deg, grasp/place/press: jaw turn about the approach (jaw_axis is preferred).",
+         "type": "number"
+        },
+        "yaw_rad": {
+         "description": "rad, base: world heading goal.",
+         "type": "number"
+        }
+       },
+       "required": [
+        "kind"
+       ],
+       "type": "object"
+      },
+      "maxItems": 24,
+      "minItems": 1,
+      "type": "array"
+     }
+    },
+    "required": [
+     "stages"
+    ],
+    "type": "object"
+   },
+   "name": "robot_action",
+   "type": "function"
+  },
+  {
+   "description": "Read this RoboCasa task's success condition: the source of env._check_success and the helpers it calls. Object positions are not included; localize objects from images and world maps.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "success_criteria",
+   "type": "function"
+  },
+  {
+   "description": "Read the live values of the flags, counters and local sub-predicates used by this task's success check, plus whether the success check currently passes. Read-only; does not step physics.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+   },
+   "name": "task_progress",
+   "type": "function"
+  },
+  {
+   "description": "Find objects by name in one camera image and measure them in 3-D. Each of your labels (noun phrases you choose, e.g. 'red mug', 'cabinet door handle') is segmented by SAM 3.1 on the stored RGB of that observation, and every mask is lifted to world metres with the world-map points of its own pixels from the same sim_step (the visible surface only: occluded parts are missing, robot pixels within self_exclusion_m of the robot's collision boxes are dropped). Rows, highest mask_score first, ids o1..oN per call: centre_m (median xyz), top_z/bottom_z (p98/p2 of the visible z), length/width (p98-p2 spans along the horizontal principal axes) and yaw_deg (major axis heading in world xy, (-90, 90]), ring_z_m (median z of the observed points in a ring_px band just outside the mask: the surface around it, which may be a support or a background), centroid_px (a [row, col] mask pixel whose point is part of the measurement), pixel_bbox [r0, c0, r1, c1], n_points. latest_observation is true when the segmented observation was still the latest one at reply time: only then may centroid_px be passed as target_px, because target_px is resolved on the LATEST image of the camera and after any motion the same pixel can hit a different point (wrist and navview move with the robot); centre_m is in world metres and does not depend on later steps. labels[] reports per label found / none_above_threshold / dropped_no_points (mask has no usable map points) / omitted_over_row_cap. One overlay image shows the mask contours and ids. Read-only; a missing service or a world map older than the retention window returns status 'unavailable' with the reason.",
+   "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+     "camera": {
+      "description": "Camera whose image is segmented (default agentview); pixels and the overlay refer to this camera.",
+      "enum": [
+       "agentview",
+       "wrist",
+       "navview"
+      ],
+      "type": "string"
+     },
+     "labels": {
+      "description": "Noun phrases of the objects or fixture parts to find, chosen by you; each is a separate text prompt and the only prompts sent.",
+      "items": {
+       "maxLength": 80,
+       "minLength": 1,
+       "type": "string"
+      },
+      "maxItems": 16,
+      "minItems": 1,
+      "type": "array"
+     },
+     "max_per_label": {
+      "description": "Most instances kept per label (default 5).",
+      "maximum": 10,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "observation_id": {
+      "description": "Observation to segment (default: the latest). Its world map must still be retained: the worker keeps only the world maps of its most recently recorded states (count declared as capabilities.object_table.map_window_steps); an older observation returns status 'unavailable'.",
+      "minLength": 1,
+      "type": "string"
+     },
+     "overlay": {
+      "description": "Return the overlay image (default true).",
+      "type": "boolean"
+     },
+     "ring_px": {
+      "description": "px, width of the band around each mask whose points give ring_z_m (default 4).",
+      "maximum": 12,
+      "minimum": 2,
+      "type": "integer"
+     },
+     "score_threshold": {
+      "description": "Minimum SAM mask score, unitless 0-1 (default 0.5). Lower it to recover faint objects at the cost of false masks.",
+      "maximum": 0.9,
+      "minimum": 0.1,
+      "type": "number"
+     },
+     "self_exclusion_m": {
+      "description": "m, mask points closer than this to a robot collision box at map capture are dropped as robot pixels (default 0.03; 0 keeps only points outside the boxes).",
+      "maximum": 0.05,
+      "minimum": 0.0,
+      "type": "number"
+     }
+    },
+    "required": [
+     "labels"
+    ],
+    "type": "object"
+   },
+   "name": "object_table",
+   "type": "function"
+  },
+  {
+   "description": "Auriga tools for robot observations, geometry, execution evidence and task support.",
+   "name": "auriga",
+   "tools": [
+    {
+     "deferLoading": true,
+     "description": "Read coordinate/TCP conventions, supported action modes, native limits, speed/gripper semantics and current budget without moving. Startup supplies capabilities; later summary reads may report unchanged static values. full repeats the complete capability record. Examples (replace IDs/pixels with actual saved evidence): {\"detail\":\"full\"}\nInput field guide (use only fields applicable to the selected mode/kind):\ninput: Type: object. Object rules: detail is one of [\"summary\",\"full\"] when supplied; only declared fields.\ndetail: Optional summary/full. Omission uses the actor's configured display default (normally summary) or full for program calls; full repeats original evidence/metadata. Type: string; Allowed: [\"summary\",\"full\"].",
+     "inputSchema": {
+      "additionalProperties": false,
+      "examples": [
+       {
+        "detail": "full"
+       }
+      ],
+      "properties": {
+       "detail": {
+        "description": "Optional summary/full. Omission uses the actor's configured display default (normally summary) or full for program calls; full repeats original evidence/metadata.",
+        "enum": [
+         "summary",
+         "full"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [],
+      "type": "object"
+     },
+     "name": "robot_capabilities",
+     "type": "function"
+    },
+    {
+     "deferLoading": true,
+     "description": "Read a saved action request and execution receipt without executing it again. summary keeps execution/partial/failure evidence and a full-result lookup; full reads original stored evidence. Inspect receipt.status and result_observation_id; tool dispatch success does not establish physical or task success. Examples (replace IDs/pixels with actual saved evidence): {\"action_id\":\"act_1\",\"detail\":\"full\"}\nInput field guide (use only fields applicable to the selected mode/kind):\ninput: Type: object. Object rules: detail is one of [\"summary\",\"full\"] when supplied; requires action_id; only declared fields.\naction_id: ID of an existing recorded action; copy its returned action_id. This read does not replay it. Type: string.\ndetail: Optional summary (actor default) or full (program default). full reads the original stored action evidence; the display may summarize repeated diagnostics. Type: string; Allowed: [\"summary\",\"full\"].",
+     "inputSchema": {
+      "additionalProperties": false,
+      "examples": [
+       {
+        "action_id": "act_1",
+        "detail": "full"
+       }
+      ],
+      "properties": {
+       "action_id": {
+        "description": "ID of an existing recorded action; copy its returned action_id. This read does not replay it.",
+        "type": "string"
+       },
+       "detail": {
+        "description": "Optional summary (actor default) or full (program default). full reads the original stored action evidence; the display may summarize repeated diagnostics.",
+        "enum": [
+         "summary",
+         "full"
+        ],
+        "type": "string"
+       }
+      },
+      "required": [
+       "action_id"
+      ],
+      "type": "object"
+     },
+     "name": "robot_action_status",
+     "type": "function"
+    },
+    {
+     "deferLoading": true,
+     "description": "Read a saved action's planned, dispatched, measured or before-state JSON evidence without execution. summary preserves exact values and pages long sequences, reporting JSON Pointer paths and next_start. full returns original evidence and cannot be combined with path/start/limit. Missing trace returns unavailable; planned commands are not measurements. Examples (replace IDs/pixels with actual saved evidence): {\"action_id\":\"act_1\",\"detail\":\"summary\",\"kind\":\"actual_trace\",\"limit\":25,\"path\":\"/samples\",\"start\":0}\nInput field guide (use only fields applicable to the selected mode/kind):\ninput: Type: object. Object rules: kind is one of [\"planned_trace\",\"dispatched_trace\",\"actual_trace\",\"before_state\"]; detail is one of [\"summary\",\"full\"] when supplied; requires action_id, kind; only declared fields.\naction_id: ID of an existing recorded action; copy its returned action_id. This read does not replay it. Type: string.\nkind: Required evidence source: planned_trace (planned commands), dispatched_trace (sent commands), actual_trace (measured execution) or before_state (recorded pre-action robot state). Type: string; Allowed: [\"planned_trace\",\"dispatched_trace\",\"actual_trace\",\"before_state\"].\ndetail: Optional summary (actor default) or full (program default without selectors). full forbids path/start/limit; selectors select summary when detail is omitted. Type: string; Allowed: [\"summary\",\"full\"].\npath: Optional JSON Pointer to the selected value, default root (''). Escape ~ as ~0 and / as ~1. Use a returned window path for an exact sequence; forbidden with full. Type: string.\nstart: Optional zero-based sequence offset, default 0. Requires the selected path to resolve to a list; forbidden with full. Type: integer; Minimum (inclusive): 0.\nlimit: Optional sequence window size 1..100, default 25. Samples/vectors retain complete values; forbidden with full. Type: integer; Minimum (inclusive): 1; Maximum (inclusive): 100.",
+     "inputSchema": {
+      "additionalProperties": false,
+      "examples": [
+       {
+        "action_id": "act_1",
+        "detail": "summary",
+        "kind": "actual_trace",
+        "limit": 25,
+        "path": "/samples",
+        "start": 0
+       }
+      ],
+      "properties": {
+       "action_id": {
+        "description": "ID of an existing recorded action; copy its returned action_id. This read does not replay it.",
+        "type": "string"
+       },
+       "detail": {
+        "description": "Optional summary (actor default) or full (program default without selectors). full forbids path/start/limit; selectors select summary when detail is omitted.",
+        "enum": [
+         "summary",
+         "full"
+        ],
+        "type": "string"
+       },
+       "kind": {
+        "description": "Required evidence source: planned_trace (planned commands), dispatched_trace (sent commands), actual_trace (measured execution) or before_state (recorded pre-action robot state).",
+        "enum": [
+         "planned_trace",
+         "dispatched_trace",
+         "actual_trace",
+         "before_state"
+        ],
+        "type": "string"
+       },
+       "limit": {
+        "description": "Optional sequence window size 1..100, default 25. Samples/vectors retain complete values; forbidden with full.",
+        "maximum": 100,
+        "minimum": 1,
+        "type": "integer"
+       },
+       "path": {
+        "description": "Optional JSON Pointer to the selected value, default root (''). Escape ~ as ~0 and / as ~1. Use a returned window path for an exact sequence; forbidden with full.",
+        "type": "string"
+       },
+       "start": {
+        "description": "Optional zero-based sequence offset, default 0. Requires the selected path to resolve to a list; forbidden with full.",
+        "minimum": 0,
+        "type": "integer"
+       }
+      },
+      "required": [
+       "action_id",
+       "kind"
+      ],
+      "type": "object"
+     },
+     "name": "history_read_trace",
+     "type": "function"
+    },
+    {
+     "deferLoading": true,
+     "description": "Append your textual judgment to an existing action and return the saved annotation. Does not alter measured state, receipts or execution status. Keep interpretations and uncertainty separate from physical evidence. Examples (replace IDs/pixels with actual saved evidence): {\"action_id\":\"act_1\",\"note\":\"The object is released; landing remains uncertain behind the rim.\"}\nInput field guide (use only fields applicable to the selected mode/kind):\ninput: Type: object. Object rules: requires action_id, note; only declared fields.\naction_id: ID of an existing recorded action; copy its returned action_id. This read does not replay it. Type: string.\nnote: Required actor-authored judgment, at most 16000 characters. Describe evidence/uncertainty; this annotation is not a physical receipt. Type: string.",
+     "inputSchema": {
+      "additionalProperties": false,
+      "examples": [
+       {
+        "action_id": "act_1",
+        "note": "The object is released; landing remains uncertain behind the rim."
+       }
+      ],
+      "properties": {
+       "action_id": {
+        "description": "ID of an existing recorded action; copy its returned action_id. This read does not replay it.",
+        "type": "string"
+       },
+       "note": {
+        "description": "Required actor-authored judgment, at most 16000 characters. Describe evidence/uncertainty; this annotation is not a physical receipt.",
+        "type": "string"
+       }
+      },
+      "required": [
+       "action_id",
+       "note"
+      ],
+      "type": "object"
+     },
+     "name": "history_annotate_action",
+     "type": "function"
+    },
+    {
+     "deferLoading": true,
+     "description": "Read an existing Python job without starting or resuming it. Returns process status, broker action facts, review state and program-authored stdout/stderr. Once the process is terminal, repeated summary reads add no process progress; use full when saved detail or supplementary images are needed. awaiting_review requires program_run resume rather than polling for completion. Authored output and process success are not verified robot/task outcomes. In summary, stdout and stderr retain all available saved log text; no head/tail byte cap removes middle diagnostics. *_truncated and *_excerpt.source_complete report incomplete sources or media omission. Inline image data URLs are replaced by explicit placeholders in summary only; the excerpt reports original byte size, removed-media ranges, and whether its ranges address presentation text. Repeated unchanged log text over 256 bytes from the same job in this model context is omitted with *_delivery.status='unchanged'; process/action/review status is still returned. Read program_status with the returned job_id and detail='full' to repeat logs or include inline media. full always reads all available saved log text, including on repeated calls; displayed references may use aliases. Read stdout_ref/stderr_ref with client.artifact for exact saved bytes. program_run/program_status automatically forward images from read-only or preview program tools (including history views and geometry overlays), alongside pending-review/final-observation images. Images are separate inputImage items; do not print base64 to expose them. Forwarding preserves the returned imageUrl, ROI and labels without re-encoding. visual_feedback links supplementary images to their source tool/call, arguments and saved reply_ref; historical images remain historical. Repeated unchanged supplementary images in the same model context may be omitted in summary with previous_tool_call_id and a full-result lookup; full or a reset model context delivers them again. Examples (replace IDs/pixels with actual saved evidence): {\"detail\":\"full\",\"job_id\":\"job_1\"}\nInput field guide (use only fields applicable to the selected mode/kind):\ninput: Type: object. Object rules: detail is one of [\"summary\",\"full\"] when supplied; requires job_id; only declared fields.\njob_id: Required ID of an existing program job; no execution or resume. Type: string.\ndetail: Optional summary/full output display, default summary. summary retains all saved stdout/stderr text after replacing inline image data URLs with placeholders; unchanged logs/supplementary images may be omitted within the current context. full always reads all available saved job/log text and delivers supplementary images again. Use full to repeat previously delivered logs or client.artifact on stdout_ref/stderr_ref for exact saved bytes. Type: string; Allowed: [\"summary\",\"full\"].",
+     "inputSchema": {
+      "additionalProperties": false,
+      "examples": [
+       {
+        "detail": "full",
+        "job_id": "job_1"
+       }
+      ],
+      "properties": {
+       "detail": {
+        "description": "Optional summary/full output display, default summary. summary retains all saved stdout/stderr text after replacing inline image data URLs with placeholders; unchanged logs/supplementary images may be omitted within the current context. full always reads all available saved job/log text and delivers supplementary images again. Use full to repeat previously delivered logs or client.artifact on stdout_ref/stderr_ref for exact saved bytes.",
+        "enum": [
+         "summary",
+         "full"
+        ],
+        "type": "string"
+       },
+       "job_id": {
+        "description": "Required ID of an existing program job; no execution or resume.",
+        "type": "string"
+       }
+      },
+      "required": [
+       "job_id"
+      ],
+      "type": "object"
+     },
+     "name": "program_status",
+     "type": "function"
+    },
+    {
+     "deferLoading": true,
+     "description": "Track a caller-selected textured patch between saved RGB frames without a new capture, action or model request. Returns texture-correspondence status, pixel displacement and match quality; optional reference tracking gives target-minus-reference displacement. Select target texture in BEFORE original-image pixels, excluding fingers/background. lost/ambiguous means insufficient correspondence, not a dropped object. Correspondence does not prove semantic identity, grasp, contact, metric motion or task success; use optional vision_review when available for uncertain visual interpretation. Do not repeat an unchanged frame pair and ROI. Examples (replace IDs/pixels with actual saved evidence): {\"after_observation_id\":\"obs_2\",\"before_observation_id\":\"obs_1\",\"camera_id\":\"cam_head\",\"roi\":[100,100,40,40]}\nInput field guide (use only fields applicable to the selected mode/kind):\ninput: Type: object. Object rules: requires before_observation_id, after_observation_id, camera_id, roi; only declared fields.\nbefore_observation_id: Required saved BEFORE observation from the current episode; roi/reference_roi refer to this original image. Type: string.\nafter_observation_id: Required saved AFTER observation from the same episode at the same or later simulation step. A changed frame is needed for new motion evidence. Type: string.\ncamera_id: Camera ID present in the selected observation, such as cam_head or cam_right_wrist. Required same camera and image dimensions in both observations. Type: string.\nroi: Original-image integer pixels [x,y,width,height], fully in bounds; use the recorded crop transform to convert enlarged-image coordinates. Required BEFORE target-texture patch, width/height at least 4; exclude gripper/background. Type: array; Minimum items: 4; Maximum items: 4.\nroi[]: Type: integer.\nreference_roi: Original-image integer pixels [x,y,width,height], fully in bounds; use the recorded crop transform to convert enlarged-image coordinates. Optional BEFORE reference-texture patch, width/height at least 4. Relative displacement is target minus reference, or null if either is unavailable. Type: array; Minimum items: 4; Maximum items: 4.\nreference_roi[]: Type: integer.\nmax_motion_px: Optional maximum accepted translation magnitude in pixels, 1..320, default 160; larger motion is ambiguous. Does not enlarge the matching search or recover lost features. Type: number; Default: 160; Minimum (inclusive): 1; Maximum (inclusive): 320.",
+     "inputSchema": {
+      "additionalProperties": false,
+      "examples": [
+       {
+        "after_observation_id": "obs_2",
+        "before_observation_id": "obs_1",
+        "camera_id": "cam_head",
+        "roi": [
+         100,
+         100,
+         40,
+         40
+        ]
+       }
+      ],
+      "properties": {
+       "after_observation_id": {
+        "description": "Required saved AFTER observation from the same episode at the same or later simulation step. A changed frame is needed for new motion evidence.",
+        "type": "string"
+       },
+       "before_observation_id": {
+        "description": "Required saved BEFORE observation from the current episode; roi/reference_roi refer to this original image.",
+        "type": "string"
+       },
+       "camera_id": {
+        "description": "Camera ID present in the selected observation, such as cam_head or cam_right_wrist. Required same camera and image dimensions in both observations.",
+        "type": "string"
+       },
+       "max_motion_px": {
+        "default": 160,
+        "description": "Optional maximum accepted translation magnitude in pixels, 1..320, default 160; larger motion is ambiguous. Does not enlarge the matching search or recover lost features.",
+        "maximum": 320,
+        "minimum": 1,
+        "type": "number"
+       },
+       "reference_roi": {
+        "description": "Original-image integer pixels [x,y,width,height], fully in bounds; use the recorded crop transform to convert enlarged-image coordinates. Optional BEFORE reference-texture patch, width/height at least 4. Relative displacement is target minus reference, or null if either is unavailable.",
+        "items": {
+         "type": "integer"
+        },
+        "maxItems": 4,
+        "minItems": 4,
+        "type": "array"
+       },
+       "roi": {
+        "description": "Original-image integer pixels [x,y,width,height], fully in bounds; use the recorded crop transform to convert enlarged-image coordinates. Required BEFORE target-texture patch, width/height at least 4; exclude gripper/background.",
+        "items": {
+         "type": "integer"
+        },
+        "maxItems": 4,
+        "minItems": 4,
+        "type": "array"
+       }
+      },
+      "required": [
+       "before_observation_id",
+       "after_observation_id",
+       "camera_id",
+       "roi"
+      ],
+      "type": "object"
+     },
+     "name": "vision_compare",
+     "type": "function"
+    }
+   ],
+   "type": "namespace"
+  }
+ ]
+}

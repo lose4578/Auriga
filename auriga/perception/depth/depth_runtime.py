@@ -14,6 +14,8 @@ GEOMETRY_KINDS = frozenset({"depth_points", "region_geometry", "grasp_candidates
                             "place_candidates", "compare_regions"})
 DEPTH_KINDS = GEOMETRY_KINDS | {"register_target", "refresh_target", "target_status", "forget_target", "skill_help"}
 DEPTH_TOOLS = frozenset({"depth_query"})
+# The RGB-D observation contract of a RoboDojo actor (apps/gateway/workbench.py). A RoboColiseum run publishes its
+# own observation contract instead.
 INSTRUCTIONS = (
     "RGB-D numerical tools are explicitly enabled for this run. Use depth_query for "
     "small metric answers from saved observations; raw depth and point clouds stay in artifacts. "
@@ -34,13 +36,19 @@ def _name(value, field):
     return value
 
 
-def request_schema():
-    """Describe the same measurement/target branches accepted by this owner."""
-    from .depth_geometry import REQUEST_PARAMETERS, request_fields
+def request_schema(*, per_robot_frames=False):
+    """Describe the same measurement/target branches accepted by this owner.
+
+    ``per_robot_frames`` (default False; robot/backends/factory.per_robot_frames, passed by
+    runtime/tools/definitions.public_definitions): the run's robots report different calibration frames, so
+    ``frame_id`` publishes depth_geometry.PER_ROBOT_FRAME_ID (env_origin or base_link, omission = the observation's
+    calibrated frame) instead of the RoboDojo env_origin-only default."""
+    from .depth_geometry import PER_ROBOT_FRAME_ID, REQUEST_PARAMETERS, request_fields
+    parameters = dict(REQUEST_PARAMETERS, frame_id=PER_ROBOT_FRAME_ID) if per_robot_frames else REQUEST_PARAMETERS
     name = dict(type="string", minLength=1, maxLength=200, pattern=r"\S")
     branches = []
     for kind in sorted(GEOMETRY_KINDS):
-        properties = {key: deepcopy(REQUEST_PARAMETERS[key]) for key in
+        properties = {key: deepcopy(parameters[key]) for key in
                       sorted(request_fields(kind) | {"camera_id", "frame_id"})}
         properties["kind"] = dict(type="string", const=kind)
         required = ["kind", "camera_id"]
@@ -97,13 +105,31 @@ class DepthRuntime:
         if not allows_depth(self.harness.observation_profile):
             raise ValueError("depth_not_enabled_for_run")
 
+    def _contact_capability(self):
+        from .depth_geometry import supports_arx_contact_geometry
+        capabilities = self.harness.capabilities or {}
+        frame = capabilities.get("frame_id")
+        return frame, supports_arx_contact_geometry(capabilities.get("robot_model_id"), frame,
+                                                     capabilities.get("tcp_config_id"))
+
     def _engine_for_scene(self):
         self.require_enabled()
         if self._engine is None or self._scene is not self.harness.scene:
             from .depth_geometry import DepthGeometryTools
             self._scene = self.harness.scene
             self._engine = DepthGeometryTools(self._scene)
+            if self._geometry_contract():
+                self._engine.max_depth_spread_parameter = True
+            if self._g2_contact():  # G2 grasp/place candidates from the registered gripper geometry
+                from ...robot.backends.robocoliseum.contact_geometry import contact_model
+                self._engine.contact_model = contact_model(self.harness)
         return self._engine
+
+    def _geometry_contract(self):
+        """robocoliseum.geometry_contract (auriga/robot/backends/robocoliseum/base_contract.py)."""
+        config = getattr(self.harness, "config", None)
+        return (getattr(getattr(config, "backend", None), "environment", None) == "robocoliseum"
+                and bool(getattr(getattr(config, "robocoliseum", None), "geometry_contract", False)))
 
     def _state_key(self):
         return "depth_targets_" + digest(self.harness.identity)
@@ -130,7 +156,26 @@ class DepthRuntime:
 
     def query(self, request, correlation=None):
         with self._lock:
-            return self._query(request, correlation)
+            result = self._query(request, correlation)
+            if self._g2_contact() and isinstance(request, dict) and request.get("kind") in ("help", "skill_help"):
+                from ...robot.backends.robocoliseum.contact_geometry import depth_help
+                result = depth_help(request["kind"], result, self.harness)
+            return result
+
+    def _per_robot_frames(self):
+        """Robots report their own calibrated frames (robot/backends/factory.per_robot_frames): help and skill_help
+        follow the reported frame and whether ARX contact geometry is registered for the robot. Otherwise the
+        env_origin/ARX help is published. The same fact selects request_schema(per_robot_frames=True) for the published
+        depth_query (runtime/tools/builtins.create_registry)."""
+        from ...robot.backends.factory import per_robot_frames
+        config = getattr(self.harness, "config", None)
+        return per_robot_frames(getattr(getattr(config, "backend", None), "environment", None))
+
+    def _g2_contact(self):
+        """robocoliseum.contact_geometry='registered' (robot/backends/robocoliseum/contact_geometry.py)."""
+        config = getattr(self.harness, "config", None)
+        return (getattr(getattr(config, "backend", None), "environment", None) == "robocoliseum"
+                and getattr(getattr(config, "robocoliseum", None), "contact_geometry", "off") == "registered")
 
     def _query(self, request, correlation=None):
         self.require_enabled()
@@ -141,9 +186,14 @@ class DepthRuntime:
             raise ValueError("depth_identity_mismatch")
         kind = request.get("kind")
         if kind == "skill_help":
+            if self._per_robot_frames():
+                frame, registered = self._contact_capability()
+                if not registered:
+                    return dict(depth_derived=True, status="unsupported", enabled=False, frame_id=frame,
+                                reason="depth_contact_geometry_unavailable_for_robot")
             from .depth_skills import CATALOG
             return dict(depth_derived=True, enabled=self.harness.depth_skills, **deepcopy(CATALOG))
-        if kind == "help":
+        if kind == "help" and not self._per_robot_frames():
             return dict(depth_derived=True, frame_id="env_origin", unit="m",
                 queries=dict(
                     depth_points="observation_id,camera_id,pixels:[[u,v],...] (1..16)",
@@ -155,6 +205,27 @@ class DepthRuntime:
                     refresh_target="target_id,current observation_id,roi, optional seed_pixel",
                     target_status="optional target_id", forget_target="target_id", skill_help="bounded RGB-D skill catalog and parameters"),
                 limits="Visible geometry only; no raw point clouds, contact or task truth. Candidate IDs require the same current observation.")
+        if kind == "help":
+            frame, registered = self._contact_capability()
+            queries = dict(
+                    depth_points="observation_id,camera_id,pixels:[[u,v],...] (1..16)",
+                    region_geometry="observation_id,camera_id,roi:[x,y,w,h], optional seed_pixel; or target_id",
+                    compare_regions="before_observation_id,after_observation_id,camera_id,roi, optional arm; metric motion requires aligned global coordinates, not different base_link captures",
+                    register_target="current observation_id,camera_id,roi, optional seed_pixel/arm/label; at most 4 active targets",
+                    refresh_target="target_id,current observation_id,roi, optional seed_pixel",
+                    target_status="optional target_id", forget_target="target_id")
+            if registered:
+                queries.update(grasp_candidates="ARX region fields, optional count (1..3), grasp_depth_m, clearance_m",
+                    place_candidates="ARX region fields, held_dimensions_m, grasp_offset_m, optional yaw_deg/count/margin_m",
+                    skill_help="ARX bounded RGB-D skill catalog and parameters")
+            result = dict(depth_derived=True, frame_id=frame, unit="m", queries=queries,
+                unsupported_queries={} if registered else {key:"robot_contact_geometry_not_registered" for key in
+                    ("grasp_candidates", "place_candidates", "skill_help")},
+                limits="Visible geometry only; no raw point clouds, contact or task truth. Grasp/place candidates and skill helpers require registered ARX contact geometry. Candidate IDs require the same current observation.")
+            if self._geometry_contract():
+                from ...robot.backends.robocoliseum.base_contract import depth_help
+                result = depth_help(result)
+            return result
         if kind == "target_status":
             if set(request) - {"kind", "target_id"}:
                 raise ValueError("invalid_depth_target_status_fields")
@@ -231,7 +302,7 @@ class DepthRuntime:
         # before its own bounded cache. Persisted IDs must not bypass that gate.
         answer = self._engine_for_scene().execute(query)
         old = self.store.read_state("depth_measurement", key)
-        if old is not None:
+        if old is not None and not (answer.get("status") == "unsupported" and old.get("status") != "unsupported"):
             self.store.event("depth.measurement_reused", dict(measurement_id=old["measurement_id"]), correlation)
             return deepcopy(old)
         measurement_id = self._next_id("m")

@@ -341,6 +341,19 @@ class NativeCloseEvidenceCheck(unittest.TestCase):
                 self.assertIs(backend.close(), result)
                 backend._request.assert_called_once_with("close", timeout=180, progress=ANY)
 
+    def test_acknowledged_close_after_a_failed_environment_close_reports_it(self):
+        backend = self.backend()
+        def closing(operation, *, timeout, progress):
+            progress({"phase": "environment_close_failed", "error_type": "RuntimeError"})
+            return {"closed": True}
+        backend._request.side_effect = closing
+        result = backend.close()
+        self.assertTrue(result["native_close_acknowledged"])
+        self.assertFalse(result["environment_close_completed"])
+        self.assertEqual(result["environment_close_error"], "RuntimeError")
+        self.assertEqual(result["errors"], [])                     # the cleanup outcome is unchanged
+        self.assertIsNone(result["forced_termination"])
+
     def test_eof_during_native_fast_exit_does_not_invent_ack_or_send_signal(self):
         backend = self.backend()
         def closing(operation, *, timeout, progress):

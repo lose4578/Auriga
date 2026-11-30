@@ -7,6 +7,7 @@ from copy import deepcopy
 import json
 import math
 from pathlib import Path
+import re
 import sqlite3
 
 from ...core.storage.store import open_read_store
@@ -18,6 +19,8 @@ TASK_LIMIT_REASONS = {
     "actor_repeated_inability": "模型连续 5 次声明无法继续完成",
     "actor_no_progress": "模型在有限恢复机会后仍无动作进展",
     "development_wall_budget": "实验时间预算耗尽",
+    # robocasa.continuation=none: no continuation turn follows an actor turn, so its end ends the episode.
+    "actor_finished": "模型结束回合（无继续回合）",
 }
 FAILURE_LABELS = {**TASK_LIMIT_REASONS, "native_step_limit": "原生任务步数耗尽",
                   "native_task_failure": "原生任务判定失败", "native_failure": "原生任务判定失败"}
@@ -27,6 +30,9 @@ SCORING_POLICY = dict(version="native_terminal_and_task_limits_v3",
     exclusions="infrastructure_unconfirmed_stop_invalid_or_missing_evaluation")
 NATIVE_KEYS = ("task_success", "normalized_score", "native_reward", "native_process_score",
                "valid_episode", "success_authority", "authority")
+# Runs whose terminal and summary name no environment are RoboDojo runs.
+DEFAULT_TERMINAL_AUTHORITY = "robodojo_environment"
+RUNTIME_PROTOCOL = re.compile(r"([a-z][a-z0-9_]*)-native-v[0-9]+")
 CLASSIFICATION_KEYS = ("primary_outcome", "scored_episode", "task_success", "normalized_score", "success_authority")
 
 
@@ -43,14 +49,67 @@ def _number(value, maximum=1):
     return type(value) in (int, float) and math.isfinite(value) and 0 <= value <= maximum
 
 
+def terminal_authority(summary, terminal):
+    """Owner of a native terminal: the authority the backend's terminal declares, else the environment named by
+    the run's runtime protocol (``<environment>-native-v<N>`` -> ``<environment>_environment``)."""
+    declared = terminal.get("authority") if isinstance(terminal, dict) else None
+    if isinstance(declared, str) and declared:
+        return declared
+    protocol = summary.get("runtime_protocol") if isinstance(summary, dict) else None
+    match = RUNTIME_PROTOCOL.fullmatch(protocol) if isinstance(protocol, str) else None
+    return match[1] + "_environment" if match else DEFAULT_TERMINAL_AUTHORITY
+
+
 def _describe_failure(summary):
     if summary.get("task_success") is False and summary.get("scored_episode") is True and not summary.get("failure_reason"):
         terminal = summary.get("native_episode") or {}
         ended = terminal.get("ended") is True
         code = (terminal.get("reason") or "native_task_failure") if ended else summary.get("termination_reason") or "native_task_failure"
         summary["failure_reason"] = dict(code=code, label=FAILURE_LABELS.get(code, "原生任务判定失败"),
-            authority="robodojo_environment" if ended else "harness")
+            authority=terminal_authority(summary, terminal) if ended else "harness")
     return summary
+
+
+def terminal_verdict(result, terminal):
+    """The native evaluation implied by an ended terminal's verdict when no usable evaluation was recorded, or None.
+
+    A compliant run records its verdict (``native_verdict``: ``success`` bool, ``score_scale`` ``binary``) when the
+    native terminal ends the episode (``Harness._native_progress``), before anything after it can fail. When the
+    observer evaluation is then missing (the worker died after the verdict, finalization was skipped), the verdict
+    decides: success scores 1 and failure 0 on the binary scale. It applies only when the verdict agrees with the
+    ended terminal; an evaluation that was recorded keeps deciding (and must agree with the terminal)."""
+    verdict = result.get("native_verdict")
+    if (not isinstance(verdict, dict) or verdict.get("score_scale") != "binary" or terminal.get("ended") is not True
+            or type(terminal.get("success")) is not bool or verdict.get("success") is not terminal["success"]):
+        return None
+    return dict(task_success=terminal["success"], normalized_score=1.0 if terminal["success"] else 0.0,
+                valid_episode=True, success_authority="native_terminal_verdict")
+
+
+def admission_not_closed(result):
+    """Whether a compliant run's relay did not confirm closing model admission at the native terminal (its summary's
+    ``model_admission.status`` is not ``closed``; only a compliant run records ``model_admission``). Its condition did
+    not hold after the terminal, so it is an infrastructure failure although the episode ended natively."""
+    admission = result.get("model_admission")
+    return isinstance(admission, dict) and admission.get("status") != "closed"
+
+
+# A sequential trial (RoboCasa robocasa.trial_protocol='official_sequential') whose actor stopped before the native
+# terminal is held until that terminal (finish_trial) and scored by it, as the official loop scores an episode that runs
+# to its end; that holds for every stop of the actor's own making (a turn end, a model budget, a provider failure, an
+# inactivity stop). These causes leave the padded trial unscored instead: the condition did not hold (a refused
+# evaluator field), or the operator stopped the episode.
+PADDED_TRIAL_UNSCORED_CAUSES = {"actor_boundary_violation": "unscored_infrastructure",
+                                "shutdown-signal": "unscored_interrupted"}
+
+
+def padded_trial_outcome(result):
+    """The unscored outcome of a padded sequential trial whose stop cause excludes scoring, else None."""
+    trial = result.get("trial_protocol")
+    padding = trial.get("padding") if isinstance(trial, dict) else None
+    if not isinstance(padding, dict) or padding.get("executed") is not True:
+        return None
+    return PADDED_TRIAL_UNSCORED_CAUSES.get(padding.get("cause"))
 
 
 def classify_episode_result(value, final_status):
@@ -61,6 +120,10 @@ def classify_episode_result(value, final_status):
     result["native_evaluation_snapshot"] = deepcopy(native)
     terminal = result.get("native_episode") or {}
     ended = terminal.get("ended") is True
+    if type(native.get("task_success")) is not bool and (implied := terminal_verdict(result, terminal)) is not None:
+        # No evaluation decides; the ended terminal's verdict does (the snapshot keeps what was recorded).
+        native = implied
+        result["score_basis"] = "native_terminal_verdict"
     reason = result.get("termination_reason")
     task_limit = reason in TASK_LIMIT_REASONS and not ended
     expected_budget = reason == "model_request_limit" and result.get("model_budget_exhausted") is True
@@ -82,10 +145,13 @@ def classify_episode_result(value, final_status):
         and (final_status != "failed" or expected_budget) and not result.get("infrastructure_error")
         and result.get("cleanup_status") in (None, "completed"))
     confirmed_failure = clean_task_stop and native.get("valid_episode") is True
-    if not ended and (final_status == "unknown" or result.get("infrastructure_error")
+    unconfirmed = not ended and (final_status == "unknown" or result.get("infrastructure_error")
             or (final_status == "failed" and not expected_budget)
-            or result.get("cleanup_status") not in (None, "completed")):
+            or result.get("cleanup_status") not in (None, "completed"))
+    if unconfirmed or admission_not_closed(result):
         outcome = "unscored_infrastructure"
+    elif padded_trial_outcome(result) is not None:
+        outcome = padded_trial_outcome(result)
     elif not valid:
         outcome = "unscored_evaluation"
     elif ended or clean_task_stop or (not result.get("benchmark") and final_status == "completed"):
@@ -104,12 +170,12 @@ def classify_episode_result(value, final_status):
                   task_success=success if scored else False if confirmed_failure else None, normalized_score=score if scored else None,
                   task_outcome="success" if outcome == "scored_success" else "failure" if outcome == "scored_failure" or confirmed_failure else "unknown",
                   score_status="scored" if scored else "unavailable", scoring_policy=deepcopy(SCORING_POLICY),
-                  termination_authority="robodojo_environment" if ended else "harness")
+                  termination_authority=terminal_authority(result, terminal) if ended else "harness")
     result.pop("failure_reason", None)
     if outcome == "scored_failure" or confirmed_failure:
         code = (terminal.get("reason") or "native_task_failure") if ended else reason or "native_task_failure"
         result["failure_reason"] = dict(code=code, label=FAILURE_LABELS.get(code, "原生任务判定失败"),
-                                       authority="robodojo_environment" if ended else "harness")
+                                       authority=terminal_authority(result, terminal) if ended else "harness")
     if confirmed_failure:
         result["success_authority"] = "harness_task_limit"
     else:
@@ -208,8 +274,13 @@ def load_effective_summary(root, evidence_root=None, *, summary=None):
     original = _object(root / "summary.json", {}) if summary is None else deepcopy(summary)
     _validate_summary(original)
     if original.get("scoring_policy", {}).get("version") == SCORING_POLICY["version"]:
-        return reconcile_summary(original)
-    if original.get("termination_reason") not in TASK_LIMIT_REASONS:
-        return _describe_failure(original)
-    evaluation = _verified_evaluation(evidence, (original.get("native_episode") or {}).get("native_action_count"))
-    return reconcile_summary(original, evaluation, evidence_verified=evaluation is not None)
+        effective = reconcile_summary(original)
+    elif original.get("termination_reason") not in TASK_LIMIT_REASONS:
+        effective = _describe_failure(original)
+    else:
+        evaluation = _verified_evaluation(evidence, (original.get("native_episode") or {}).get("native_action_count"))
+        effective = reconcile_summary(original, evaluation, evidence_verified=evaluation is not None)
+    if effective.get('environment') == 'robocoliseum':
+        from ..robocoliseum.validation import project_historical_validation
+        effective = project_historical_validation(effective, evidence)
+    return effective

@@ -3,6 +3,8 @@ import asyncio
 import json
 import time
 
+from ..robot.backends.robodojo.robot_process import GPU_OOM, declared_native_failure
+
 INACTIVITY_TIMEOUT_S = 1800
 INACTIVITY_REASON = "runtime_inactivity_timeout"
 
@@ -14,9 +16,15 @@ def model_budget_exhausted(session):
     return bool((event and event.is_set()) or (proxy and getattr(proxy, "limit_notified", False)))
 
 
-def robot_gpu_oom(harness):
-    failure = getattr(getattr(harness, "robot", None), "failure", None)
-    return isinstance(failure, str) and failure.startswith("robot_gpu_out_of_memory:")
+def robot_native_failure(harness):
+    """The retryable native failure (GPU OOM, or one the backend declares) that failed the robot, or None.
+
+    Backends declare their signatures in ``native_failures``; a backend without the declaration keeps the
+    GPU OOM signature. Any other robot failure is not retryable infrastructure. The backend sets the declared
+    fixed failure text itself; this is never an actor result.
+    """
+    robot = getattr(harness, "robot", None)
+    return declared_native_failure(getattr(robot, "failure", None), getattr(robot, "native_failures", (GPU_OOM,)))
 
 
 async def start_with_shutdown(workbench, shutdown, **arguments):
@@ -70,8 +78,8 @@ async def wait_turn(session, shutdown, budget_s=None, harness=None):
             raise RuntimeError("model_transport_terminal_error:" + json.dumps(proxy.blocked_error))
         if harness is not None and harness.episode_done.is_set():
             reason = "native_episode_ended"
-        elif robot_gpu_oom(harness):
-            reason = "robot_gpu_out_of_memory"
+        elif (failure := robot_native_failure(harness)) is not None:
+            reason = failure.reason
         elif model_budget_exhausted(session):
             reason = "model_request_limit"
         elif deadline is not None and now >= deadline:

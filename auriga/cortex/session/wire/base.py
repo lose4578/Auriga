@@ -121,6 +121,7 @@ OPENCODE_DENIAL_MESSAGES = MappingProxyType({
     "transport_blocked": "auriga_model_transport_blocked",
     "budget": "auriga_model_budget_spent",
     "client_retry_runaway": "auriga_client_retry_runaway",
+    "episode_closed": "auriga_episode_closed",
 })
 OPENCODE_REQUEST_FAILED_MESSAGE = "auriga_model_request_failed"
 OPENCODE_ROUTE_NOT_FOUND_MESSAGE = "auriga_relay_route_not_found"
@@ -520,7 +521,8 @@ class WireAdapter:
         exhausted or fully reserved) or ``"client_retry_runaway"`` (a client re-request loop: the
         client re-sent one body in a tight loop, or kept re-requesting after delivered completions
         without adding any input; the relay records which guard refused it; only requested for
-        ``client_loop_guard`` profiles).
+        ``client_loop_guard`` profiles) or ``"episode_closed"`` (the episode is over and the relay's admission is
+        closed, ``ModelRequestProxy.close_admission``; any thread, any profile).
         """
         raise NotImplementedError
 

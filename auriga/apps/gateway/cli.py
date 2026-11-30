@@ -50,6 +50,11 @@ def main():
     parser.add_argument("--task")
     parser.add_argument("--seed", type=int)
     parser.add_argument("--layout-id", type=int)
+    parser.add_argument("--trial-index", type=int,
+                        help="0-based trial of a sequential trial protocol (robocasa.trial_protocol=official_sequential)")
+    parser.add_argument("--inherited-artifact",
+                        help="File inherited from the predecessor case's run (its robot worker's trial snapshot)")
+    parser.add_argument("--inherited-artifact-sha256", help="sha256 of --inherited-artifact, verified before use")
     parser.add_argument("--gpu", type=int)
     parser.add_argument("--port", type=int, help="Per-run loopback port; 0 chooses a free port. The permanent library uses 8780.")
     parser.add_argument("--max-actions", type=int, help="Development smoke only; benchmark uses native task steps")

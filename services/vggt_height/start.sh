@@ -12,6 +12,8 @@
 #   VGGT_CKPT [$VGGT_HOME/weights/vggt_omega_1b_512.pt]  SAM2_DIR [$VGGT_HOME/weights/sam2.1-hiera-large]
 #   SAM31_CKPT [$VGGT_HOME/weights/sam3.1/sam3.1_multiplex.pt]  VGGT_CACHE [48 images]  SAM31_CACHE [16 images]
 #   WITH_SAM31 [1]  0 = never start the SAM 3.1 process ("all" then means VGGT only)
+#   SAM31_TEXT_ONLY [0]  1 = load only the SAM 3.1 text-prompt detector (--text-only; the RoboCasa object_table
+#                        service), refusing point prompts
 #   START_TIMEOUT_S [300]  how long to wait for /health
 set -u
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -61,7 +63,7 @@ if [ "$WHAT" != vggt ] && [ "${WITH_SAM31:-1}" = 1 ]; then
   [ -s "$SAM31_CKPT" ] || { echo "sam31: $SAM31_CKPT missing (download_weights.sh)"; exit 1; }
   launch sam31 "$SAM31_PORT" "$GPU31" "$V/venv_sam31/bin/python" "$HERE/sam31/sam31_service.py" \
     --host "$SAM31_HOST" --port "$SAM31_PORT" --ckpt "$SAM31_CKPT" --cache "${SAM31_CACHE:-64}" \
-    || { rc=1; echo "SAM 3.1 not started"; }
+    $([ "${SAM31_TEXT_ONLY:-0}" = 1 ] && echo --text-only) || { rc=1; echo "SAM 3.1 not started"; }
 fi
 if [ "$WHAT" != sam31 ]; then
   [ -s "$VGGT_CKPT" ] || { echo "vggt: $VGGT_CKPT missing (download_weights.sh)"; exit 1; }

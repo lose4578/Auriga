@@ -1,0 +1,83 @@
+{
+  "group_id": "robocasa365-target50-dev",
+  "partition_id": "t340",
+  "blocks": [
+    {
+      "tasks": [
+        "CloseBlenderLid",
+        "CloseFridge",
+        "CloseToasterOvenDoor",
+        "CoffeeSetupMug",
+        "NavigateKitchen",
+        "OpenCabinet",
+        "OpenDrawer",
+        "OpenStandMixerHead",
+        "PickPlaceCounterToCabinet",
+        "PickPlaceCounterToStove",
+        "PickPlaceDrawerToCounter",
+        "PickPlaceSinkToCounter",
+        "PickPlaceToasterToCounter",
+        "SlideDishwasherRack",
+        "TurnOffStove",
+        "TurnOnElectricKettle",
+        "TurnOnMicrowave",
+        "TurnOnSinkFaucet"
+      ],
+      "seeds": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10
+      ]
+    },
+    {
+      "tasks": [
+        "ArrangeBreadBasket",
+        "ArrangeTea",
+        "BreadSelection",
+        "CategorizeCondiments",
+        "CuttingToolSelection",
+        "DeliverStraw",
+        "GarnishPancake",
+        "GatherTableware",
+        "GetToastedBread",
+        "HeatKebabSandwich",
+        "KettleBoiling",
+        "LoadDishwasher",
+        "MakeIceLemonade",
+        "PackIdenticalLunches",
+        "PanTransfer",
+        "PortionHotDogs",
+        "PreSoakPan",
+        "PrepareCoffee",
+        "RecycleBottlesByType",
+        "RinseSinkBasin",
+        "ScrubCuttingBoard",
+        "SearingMeat",
+        "SeparateFreezerRack",
+        "SetUpCuttingStation",
+        "StackBowlsCabinet",
+        "SteamInMicrowave",
+        "StirVegetables",
+        "StoreLeftoversInBowl",
+        "WaffleReheat",
+        "WashFruitColander",
+        "WashLettuce",
+        "WeighIngredients"
+      ],
+      "seeds": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    }
+  ]
+}

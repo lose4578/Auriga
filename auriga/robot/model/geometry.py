@@ -217,6 +217,18 @@ def appearance(image, pixels):
     return histogram.ravel().tolist()
 
 
+def require_shared_reference(first, second):
+    """A robot-base label alone does not register two captures in world space."""
+    if first["reference_frame_id"] != second["reference_frame_id"]:
+        raise ValueError("inconsistent_reference_frame")
+    if (first["reference_frame_id"] == "base_link"
+            and first["observation"]["observation_id"] != second["observation"]["observation_id"]):
+        # The current G2 producer supplies camera-to-current-base transforms,
+        # without an observed common-world base pose. Neither a static-scene
+        # assertion nor equal frame labels provide the missing registration.
+        raise ValueError("cross_observation_base_frame_requires_global_alignment")
+
+
 class GeometryTools:
     def __init__(self, scene_store, *, settings=None):
         self.store = scene_store
@@ -227,6 +239,8 @@ class GeometryTools:
         frame = next((item for item in observation["cameras"] if item["camera_id"] == camera_id), None)
         if frame is None:
             raise ValueError("unknown_camera")
+        if frame.get("calibration_available") is False:
+            raise ValueError("camera_calibration_unavailable:" + frame.get("calibration_unavailable_reason", "unknown"))
         if not frame.get("calibration_ref"):
             raise ValueError("missing_calibration")
         calibration = self.store.resolve_json(frame["calibration_ref"])
@@ -234,6 +248,8 @@ class GeometryTools:
         reference_frame_id=calibration.get("reference_frame_id","env_origin")
         calibration = calibration.get("cameras", {}).get(camera_id, calibration)
         if not isinstance(calibration,dict): raise ValueError("invalid_calibration_object")
+        if calibration.get("available") is False:
+            raise ValueError("camera_calibration_unavailable:" + calibration.get("reason", "unknown"))
         if "distortion" not in calibration:
             raise ValueError("missing_distortion_calibration")
         if isinstance(calibration["distortion"], dict) and calibration["distortion"].get("model") != "opencv":
@@ -264,11 +280,12 @@ class GeometryTools:
             common = {key:value for key,value in sample.items() if key != "cameras"}
             common.pop("frame_id", None)
             sample = {**common, **sample["cameras"][camera_id]}
-        if sample.get("source_kind") not in ("robot_kinematics", "fixed_calibration", "measurement", "estimate", "simulator_camera_transform"):
+        if sample.get("source_kind") not in ("robot_kinematics", "fixed_calibration", "measurement", "estimate", "simulator_camera_transform", "formal_sensor_calibration"):
             raise ValueError("untrusted_camera_pose_source")
         step = observation.get("sim_step")
         domain = observation.get("step_domain")
-        if step is None or frame.get("sim_step") != step or frame.get("step_domain") != domain or sample.get("sim_step") != step or sample.get("step_domain") != domain or state.get("sim_step") != step or state.get("step_domain") != domain:
+        from ...core.sample_alignment import same_sample
+        if not same_sample(observation, frame, sample, state):
             raise ValueError("unsynchronized_observation")
         if sample.get("frame_id", frame["frame_id"]) != frame["frame_id"]:
             raise ValueError("pose_frame_mismatch")
@@ -373,23 +390,42 @@ class GeometryTools:
                          overlay_ref=overlay, original_rgb_ref=target["frame"]["rgb_ref"])
 
     def _attach_gripper_relative(self, first, value, points_list):
-        """计算三维点相对于同帧实测夹爪中心（pad_center）的世界偏移、工具系偏移及夹爪中垂面法向。"""
+        """Report registered ARX contact geometry or a measured native flange."""
         from .roboprobe_pose import GRASP_POINT_OFFSET_M, quat_to_matrix
+        from .embodiments import ARX_X5
         arms = first.get("state", {}).get("arms", {})
         if not isinstance(arms, dict):
             return
-        rel = {}
+        rel, flange_relative = {}, {}
         first_pt = np.asarray(points_list[0], dtype=float) if points_list else None
         for arm_name in ("left", "right"):
             pose = arms.get(arm_name, {}).get("ee_pose")
             if not isinstance(pose, dict) or "position_m" not in pose or "quaternion_xyzw" not in pose:
                 continue
             try:
+                if pose.get("frame_id") != first["reference_frame_id"]:
+                    continue
                 origin = array(pose["position_m"], (3,))
                 xyzw = array(pose["quaternion_xyzw"], (4,))
                 if abs(float(np.linalg.norm(xyzw)) - 1.0) > 1e-3:
                     continue
                 rot = quat_to_matrix(np.r_[xyzw[3], xyzw[:3]])
+                arx_contact = (first.get("observation", {}).get("robot_model_id") in (None, ARX_X5.robot_model_id)
+                               and pose.get("tcp_config_id") == ARX_X5.tcp_config_id
+                               and first["reference_frame_id"] == ARX_X5.frame_id)
+                if not arx_contact:
+                    if pose.get("source_kind") not in ("measurement", "forward_kinematics", "estimate"):
+                        continue
+                    entry = dict(flange_position_m=origin.tolist(), frame_id=first["reference_frame_id"],
+                                 tcp_config_id=pose.get("tcp_config_id"), source_kind=pose["source_kind"],
+                                 contact_geometry="unavailable_without_registered_tool_transform")
+                    if first_pt is not None and first_pt.shape == (3,) and np.isfinite(first_pt).all():
+                        delta = first_pt-origin
+                        entry.update(point_minus_flange_reference_m=delta.tolist(),
+                                     point_in_flange_frame_m=(rot.T@delta).tolist(),
+                                     distance_from_flange_m=float(np.linalg.norm(delta)))
+                    flange_relative[arm_name] = entry
+                    continue
                 grasp_pos = origin + GRASP_POINT_OFFSET_M * rot[:, 0]
                 entry = {
                     "grasp_position_m": [round(float(x), 5) for x in grasp_pos],
@@ -408,13 +444,15 @@ class GeometryTools:
                 continue
         if rel:
             value["gripper_relative"] = rel
+        if flange_relative:
+            value["flange_relative"] = flange_relative
 
     def execute(self, request):
         started = time.monotonic()
         if request.get("kind") == "help":
             validate_identity({**request, "schema_version": request.get("schema_version", "0.1")})
-            return {"status": "supported", "world_kind": "internal", "frame_id": "env_origin", "unit": "m",
-                    "common": "Set kind, camera_id and observation_id (or observation_ids). Pixels are [u,v] in the original image.",
+            return {"status": "supported", "world_kind": "internal", "frame_id": None, "unit": "m",
+                    "common": "Set kind, camera_id and observation_id (or observation_ids). The result uses the observation calibration reference frame (for example env_origin or base_link). Pixels are [u,v] in the original image.",
                     "requests": {
                         "camera_pose": "observation_id, camera_id; returns T_world_camera (optical right/down/forward)",
                         "fk": "observation_id, camera_id; returns robot link poses and camera FK diagnostics",
@@ -422,12 +460,13 @@ class GeometryTools:
                         "pixel_plane": "observation_id, camera_id, pixel:[u,v], plane_origin_m:[x,y,z], plane_normal:[nx,ny,nz]; conditional intersection with your explicit infinite-plane hypothesis, not measured depth. Returns d_point_d_normal_offset_m and cross_camera_projections in other calibrated views of the same observation. Optional plane_origin_alt_m evaluates a second plane with the same normal and reports assumption_delta_m; optional target_camera_id projects the candidate(s) and returns an overlay image in one call.",
                         "project_points": "observation_id, camera_id, points_m:[[x,y,z],...]; pixels and overlay",
                         "preview_ee": "observation_id, camera_id, action:EEAction; projection only, not IK/collision",
-                        "triangulate": "observation_ids:[id_a,id_b], camera_id, camera_id_b (optional), pixels_a:[[u,v],...], pixels_b:[[u,v],...]; returns value.points_m in env_origin, matched by accepted_indices, with quality diagnostics (no further camera transform). Same observation can use two cameras. Temporal views require static_scene_assumption:true. Without pixels uses RGB sparse tracking, optionally roi:[x,y,w,h]",
+                        "triangulate": "observation_ids:[id_a,id_b], camera_id, camera_id_b (optional), pixels_a:[[u,v],...], pixels_b:[[u,v],...]; returns value.points_m in the calibration reference frame, matched by accepted_indices, with quality diagnostics (no further camera transform). Same observation can use two cameras. Temporal views require static_scene_assumption:true and a common global reference; different base_link captures are unsupported without global base registration. Without pixels uses RGB sparse tracking, optionally roi:[x,y,w,h]",
                         "sparse_track": "observation_ids:[id_a,id_b], camera_id, camera_id_b (optional), roi:[x,y,w,h] (optional)",
                         "build_scene": "triangulate fields plus base_scene_version, primitive:'plane'|'box', entity_id (optional)",
                         "ray_surface": "observation_id, camera_id, pixel:[u,v], scene_version, entity_id; needs an explicitly built finite scene",
                         "project_geometry": "observation_id, camera_id, scene_version, entity_ids (optional)",
                         "alignment": "held-out observation_ids, camera_id, scene_version; never use training observations"},
+                    "relative_coordinates": "Registered ARX contact geometry may supply gripper_relative. Other robots supply flange_relative: flange_position_m and point_minus_flange_reference_m use the calibrated reference frame; point_in_flange_frame_m uses the native flange axes. All are metres. No gripper centre, jaw plane or mounted-tool offset is inferred.",
                     "limitation": "Only disclosed camera calibration and permitted RGB/proprioception; no object truth or physics."}
         kind = request["kind"]
         ids = request.get("observation_ids", [request.get("observation_id")])
@@ -581,6 +620,7 @@ class GeometryTools:
                     if not tracks.get("accepted",len(tracks["pixels_a"])):
                         result.update(status="unknown",reason=tracks.get("reason","no_consistent_tracks"))
                 else:
+                    require_shared_reference(first, second)
                     if first["observation"]["observation_id"] != second["observation"]["observation_id"] and request.get("static_scene_assumption") is not True:
                         raise ValueError("temporal_triangulation_requires_explicit_static_scene_assumption")
                     value = triangulate(first,second,tracks["pixels_a"],tracks["pixels_b"], min_angle_deg=request.get("min_angle_deg",0.5),max_error_px=request.get("max_error_px",2.0))

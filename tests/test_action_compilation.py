@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, call, patch
 
+from auriga.core.config import Config
 from auriga.robot.motion import action_compilation, arx_actions
 from auriga.runtime.harness import Harness
 from auriga.runtime.actions.unified_actions import compile_request
@@ -150,6 +151,75 @@ class ActionCompilationTests(unittest.TestCase):
         self.assertIn('action_validator_unavailable', rejected['reason'])
         self.assertEqual(robot.executions, 0)
         self.assertFalse(hasattr(robot, 'previews'))
+
+
+class PrimitiveRobot(FixtureRobot):
+    """A backend whose only physical action is a declared native primitive (the RoboCasa stage-program shape)."""
+
+    def start(self):
+        return dict(super().start(), path_kinds=[], max_waypoints=0, max_timeout_s=3600,
+                    backend_primitives=['robot_stages'])
+
+    def validate_action(self, action):
+        self.validations = getattr(self, 'validations', 0) + 1
+        if action.get('type') != 'BackendPrimitiveAction' or 'stages' not in action['args']:
+            raise ValueError('fixture_requires_stage_program')
+
+    def execute(self, action, progress_callback=None, cancel_flag=None):
+        self.executions += 1
+        return dict(status='completed', executed_native_steps=3, physics_advanced=True, primitive=action['primitive'],
+                    terminal_observation=self.observe())
+
+
+class BackendPrimitiveActionTests(unittest.TestCase):
+    def harness(self, directory):
+        identity = dict(run_id='primitive', episode_id='ep', env_instance_id='env', env_generation=1)
+        store = Store(Path(directory) / 'run', identity)
+        self.addCleanup(store.close)
+        robot = PrimitiveRobot(directory)
+        harness = Harness(store, robot, observation_profile='rgb_proprio_v1', motion_review=False,
+                          config=Config.from_dict({'features': {'observation_profile': 'rgb_proprio_v1'}}))
+        harness.start()
+        return harness, robot
+
+    def action(self, harness, **updates):
+        action = dict(schema_version='0.1', **harness.identity, action_id='primitive-1', world_kind='observed',
+                      based_on_observation_id=harness.latest['observation_id'], mode='absolute',
+                      frame_id=harness.capabilities['frame_id'], tcp_config_id=harness.capabilities['tcp_config_id'],
+                      type='BackendPrimitiveAction', primitive='robot_stages', args={'stages': []}, timeout_s=600)
+        action.update(updates)
+        return action
+
+    def test_shared_gate_admits_only_declared_primitives_with_bounded_deadlines(self):
+        from auriga.core.contracts import validate_action
+        with tempfile.TemporaryDirectory() as directory:
+            harness, _ = self.harness(directory)
+            observation = harness.latest['observation_id']
+            self.assertEqual(validate_action(self.action(harness), harness.identity, observation,
+                                             harness.capabilities)['primitive'], 'robot_stages')
+            for updates, reason in (({'primitive': 'navigate_to'}, 'unsupported_capability:backend_primitive'),
+                                    ({'args': [1]}, 'invalid_action: args'),
+                                    ({'timeout_s': 0}, 'invalid_timeout_s'),
+                                    ({'timeout_s': 3601}, 'invalid_timeout_s'),
+                                    ({'timeout_s': float('nan')}, 'invalid_timeout_s'),
+                                    ({'based_on_observation_id': 'old'}, 'stale_observation'),
+                                    ({'frame_id': 'env_origin-other'}, 'unsupported_frame_tcp_or_mode')):
+                with self.subTest(updates=updates), self.assertRaisesRegex(ValueError, reason):
+                    validate_action(self.action(harness, **updates), harness.identity, observation, harness.capabilities)
+            undeclared = dict(harness.capabilities, backend_primitives=None)
+            with self.assertRaisesRegex(ValueError, 'unsupported_capability:backend_primitive'):
+                validate_action(self.action(harness), harness.identity, observation, undeclared)
+
+    def test_harness_runs_the_backend_validator_before_the_single_execution(self):
+        with tempfile.TemporaryDirectory() as directory:
+            harness, robot = self.harness(directory)
+            rejected = harness.execute(self.action(harness, action_id='bad', args={'program': []}))['receipt']
+            self.assertEqual((rejected['status'], rejected['reason']), ('rejected', 'fixture_requires_stage_program'))
+            self.assertEqual(robot.executions, 0)
+            receipt = harness.execute(self.action(harness))['receipt']
+            self.assertEqual((receipt['status'], receipt['executed_native_steps'], robot.executions), ('completed', 3, 1))
+            self.assertEqual(robot.validations, 2)
+            self.assertIsNotNone(receipt['result_observation_id'])
 
 
 if __name__ == '__main__':

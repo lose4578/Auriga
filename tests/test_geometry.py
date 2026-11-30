@@ -83,6 +83,8 @@ class GeometryCheck(unittest.TestCase):
                 },
             }
         }
+        # This fixture now includes an ARX arm, not just the synthetic camera rig.
+        observation["robot_model_id"] = "arx-x5"
         observation["robot_state_ref"] = self.artifacts.put_artifact(canonical(state).encode(), "robot_state", "application/json")
         self.scene.import_observation(observation)
         result = self.geometry.execute(self.plane_request(

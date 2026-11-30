@@ -387,6 +387,167 @@ sys.exit(code)
         self.assertEqual(state["scheduling"]["memory_per_case_mib"], 11264)
         self.assertEqual(state["scheduling"]["gpu_headroom_mib"], 0)
 
+    def test_per_gpu_case_limit_is_independent_of_free_memory(self):
+        gpu = observation(free=500000)["gpus"][0]
+        with mock.patch.object(queue, "sample_gpus", return_value=observation(free=500000)):
+            first, _ = queue.reserve_gpu(gpu, max_cases_per_gpu=1)
+            self.assertIsNotNone(first)
+            try:
+                second, reason = queue.reserve_gpu(gpu, max_cases_per_gpu=1)
+                self.assertIsNone(second)
+                self.assertEqual(reason, {"reason": "gpu_case_limit", "active_leases": 1, "max_cases_per_gpu": 1})
+                # Without a cap the same free memory admits a second case.
+                uncapped, _ = queue.reserve_gpu(gpu)
+                self.assertIsNotNone(uncapped)
+                uncapped.close()
+            finally:
+                first.close()
+            next_lease, _ = queue.reserve_gpu(gpu, max_cases_per_gpu=1)
+            self.assertIsNotNone(next_lease)
+            next_lease.close()
+
+    def test_invalid_max_cases_per_gpu_is_rejected_before_any_output(self):
+        for invalid in (0, -1, True, 1.5, "2", [1]):
+            with self.subTest(value=invalid), mock.patch.object(queue.subprocess, "Popen") as launch:
+                output = self.root / f"bad-cap-{invalid!r}"
+                with self.assertRaisesRegex(ValueError, "max_cases_per_gpu"):
+                    queue.run_queue({"cases": [self.case], "max_cases_per_gpu": invalid}, output)
+                launch.assert_not_called()
+                self.assertFalse(output.exists())
+
+    def test_per_gpu_case_limit_serializes_cases_on_one_gpu_and_is_recorded(self):
+        script = self.root / "capped-child.py"
+        script.write_text("""import json, sys, time
+from pathlib import Path
+run = Path(sys.argv[1])
+run.mkdir()
+time.sleep(.2)
+(run / 'summary.json').write_text(json.dumps({'status': 'completed'}))
+""")
+        real_popen, children = subprocess.Popen, []
+
+        def launch(args, **kwargs):
+            children.append(real_popen([queue.sys.executable, str(script), args[args.index("--run-dir") + 1]], **kwargs))
+            return children[-1]
+
+        cases = [{**self.case, "run_dir": str(self.root / f"capped-{i}")} for i in range(2)]
+        output = self.root / "capped"
+        with mock.patch.object(queue, "sample_gpus", return_value=observation(free=500000)), \
+             mock.patch.object(queue, "SAMPLE_INTERVAL_S", .001), mock.patch.object(queue.subprocess, "Popen", side_effect=launch):
+            self.assertEqual(queue.run_queue({"cases": cases, "max_parallel": 2, "max_cases_per_gpu": 1}, output,
+                                             wait_timeout_s=30), 0)
+        state = json.loads((output / "state.json").read_text())
+        self.assertEqual(state["status"], "finished")
+        self.assertEqual(state["scheduling"]["max_cases_per_gpu"], 1)
+        self.assertEqual(json.loads((output / "config.json").read_text())["max_cases_per_gpu"], 1)
+        events = list(map(json.loads, (output / "events.jsonl").read_text().splitlines()))
+        started = [i for i, row in enumerate(events) if row["kind"] == "case_started"]
+        exited = [i for i, row in enumerate(events) if row["kind"] == "case_exited"]
+        self.assertGreater(started[1], exited[0])
+        self.assertTrue(any(row["kind"] == "gpu_admission_deferred" and row["admission"]["reason"] == "gpu_case_limit"
+                            for row in events))
+        # Uncapped queues keep their scheduling record unchanged.
+        uncapped = self.root / "uncapped"
+        with mock.patch.object(queue, "sample_gpus", return_value=observation(free=500000)), \
+             mock.patch.object(queue, "SAMPLE_INTERVAL_S", .001), mock.patch.object(queue.subprocess, "Popen", side_effect=launch):
+            queue.run_queue({"cases": [{**self.case, "run_dir": str(self.root / "uncapped-run")}]}, uncapped, wait_timeout_s=30)
+        self.assertNotIn("max_cases_per_gpu", json.loads((uncapped / "state.json").read_text())["scheduling"])
+
+    def runner_queue_case(self, name="robocoliseum-1"):
+        """A prepare()-style RoboColiseum comparison case (apps/robocoliseum/prepare.py) and the identity of its frozen
+        case file that apps.robocoliseum.protocol.load_case returns."""
+        case = dict(cwd=str(self.cwd), run_dir=str(self.root / name), task="g2op_if_pick_block_color", seed=0,
+                    layout_id=0, title="Auriga · g2op_if_pick_block_color", variant="v0",
+                    tag=["robocoliseum", "small-comparison-v1", "auriga"], experiment_condition="auriga",
+                    robocoliseum_case=str(self.root / "cases" / (name + ".json")))
+        frozen = {**{key: case[key] for key in ("cwd", "run_dir", "task", "seed", "layout_id")}, "condition": "auriga"}
+        return case, frozen
+
+    def write_checkout_without_wall_oss(self):
+        # The config schema of a checkout without main's WALL-OSS fields, as a RoboColiseum Season II checkout is.
+        source = (Path(__file__).parents[1] / "auriga/core/config.py").read_text()
+        fields = ("    wall_oss: bool = False\n", "    wall_oss: WallOssConfig = field(default_factory=WallOssConfig)\n")
+        for line in fields:
+            self.assertEqual(source.count(line), 1)
+            source = source.replace(line, "")
+        (self.cwd / "auriga/core").mkdir(parents=True, exist_ok=True)
+        (self.cwd / "auriga/core/config.py").write_text(source)
+
+    def test_runner_case_is_launched_by_its_runner_without_projecting_its_checkout(self):
+        self.write_checkout_without_wall_oss()
+        case, frozen = self.runner_queue_case()
+        script = self.root / "runner-child.py"
+        script.write_text("import json, sys\nfrom pathlib import Path\nrun = Path(sys.argv[1])\nrun.mkdir()\n"
+                          "(run / 'summary.json').write_text(json.dumps({'status': 'completed'}))\n")
+        real_popen, launched, children = subprocess.Popen, [], []
+
+        def launch(args, **kwargs):
+            launched.append(args)
+            children.append(real_popen([queue.sys.executable, str(script), case["run_dir"]], **kwargs))
+            return children[-1]
+
+        manifest = queue.configured_manifest({"cases": [case], "max_parallel": 4, "max_cases_per_gpu": 1,
+                                              "oom_retry": {"max_retries": 0}}, queue.Config.from_dict({}))
+        output = self.root / "runner-queue"
+        with mock.patch("auriga.apps.robocoliseum.protocol.load_case", return_value=frozen), \
+             mock.patch.object(queue, "sample_gpus", return_value=observation(free=500000)), \
+             mock.patch.object(queue, "SAMPLE_INTERVAL_S", .001), \
+             mock.patch.object(queue.subprocess, "Popen", side_effect=launch):
+            self.assertEqual(queue.run_queue(manifest, output, wait_timeout_s=30), 0)
+        # The runner's own command, never the gateway's: no --config, no unified-config projection of its checkout.
+        self.assertEqual(launched, [[queue.sys.executable, "-u", "-m", "auriga.apps.robocoliseum",
+                                     "--case", case["robocoliseum_case"], "--gpu", "0"]])
+        self.assertEqual(json.loads((output / "state.json").read_text())["status"], "finished")
+        self.assertNotIn("config_compatibility", json.loads((output / "config.json").read_text())["manifest"])
+
+    def test_gateway_case_beside_a_runner_case_still_projects_onto_its_checkout(self):
+        self.write_checkout_without_wall_oss()
+        runner, frozen = self.runner_queue_case()
+        manifest = queue.configured_manifest({"cases": [runner, self.case]}, queue.Config.from_dict({}))
+        output = self.root / "mixed"
+        with mock.patch("auriga.apps.robocoliseum.protocol.load_case", return_value=frozen), \
+             mock.patch.object(queue, "sample_gpus") as sample, mock.patch.object(queue.subprocess, "Popen") as launch, \
+             self.assertRaisesRegex(ValueError, "unified_config_incompatible:features.wall_oss"):
+            queue.run_queue(manifest, output)
+        sample.assert_not_called()
+        launch.assert_not_called()
+        self.assertFalse(output.exists())
+
+    def test_runner_case_never_chains_or_runs_a_sequential_trial(self):
+        case, _ = self.runner_queue_case()
+        self.assertTrue(queue.runner_case(case))
+        self.assertFalse(queue.runner_case(self.case))
+        for extra, inherited in (({"depends_on": "first"}, None), ({"trial_index": 0}, None),
+                                 ({}, {"path": str(self.root / "artifact")})):
+            with self.subTest(extra=extra, inherited=inherited), \
+                    self.assertRaisesRegex(ValueError, "^robocoliseum_case_cannot_chain_or_trial$"):
+                queue.command({**case, **extra}, 0, inherited=inherited)
+
+    def test_checkout_without_robocoliseum_fields_runs_only_their_defaults(self):
+        # A checkout from before RoboColiseum (a RoboDojo or RoboCasa one) declares none of these fields or sections.
+        schema = {name: set(fields) for name, fields in
+                  queue.runtime_config_schema(Path(__file__).parents[1]).items()}
+        schema["FeaturesConfig"].discard("persist_until_terminal")
+        schema["ModelConfig"] -= {"auto_compact_token_limit", "route_failover"}
+        schema["Config"] -= {"robocoliseum", "storage"}
+        for name in ("RoboColiseumConfig", "StorageConfig", "RouteFailoverConfig"):
+            schema.pop(name, None)
+        # A default RoboDojo snapshot omits the RoboColiseum fields at their defaults (config.OMITTED_DEFAULT_FIELDS):
+        # nothing to project.
+        omissions = []
+        default = queue.Config().to_dict()
+        self.assertEqual(queue.project_config_for_runtimes(default, [schema], omissions), default)
+        self.assertEqual(omissions, [])
+        # A RoboColiseum snapshot carries them (and its sections); at their defaults each one is an audited omission.
+        carried = queue.Config.from_dict({"backend": {"environment": "robocoliseum"}}).to_dict()
+        queue.project_config_for_runtimes(carried, [schema], omissions)
+        self.assertEqual(sorted(item["key"] for item in omissions),
+                         ["features.persist_until_terminal", "model.auto_compact_token_limit", "model.route_failover",
+                          "robocoliseum", "storage"])
+        persisting = queue.Config.from_dict({"features": {"bounded_continuation": True, "persist_until_terminal": "v1"}})
+        with self.assertRaisesRegex(ValueError, "unified_config_incompatible:features.persist_until_terminal"):
+            queue.project_config_for_runtimes(persisting.to_dict(), [schema])
+
     def test_cross_queue_memory_inherited_lease_and_legacy_exclusion(self):
         capacity = 2 * queue.CASE_MEMORY_MIB + queue.GPU_HEADROOM_MIB
         gpu = observation(free=capacity)["gpus"][0]
@@ -1321,6 +1482,197 @@ if lease: lease.close()
         log.write_bytes(b"CUDA error: out of memory\n" + b"x" * queue_retry.LOG_TAIL_BYTES)
         self.assertIsNone(queue.oom_evidence(entry))
 
+    def test_declared_render_corruption_is_retry_evidence_only_where_the_environment_declares_it(self):
+        from auriga.robot.backends.factory import retryable_native_failures
+        from auriga.robot.backends.robocasa.backend import RENDER_CORRUPTED_FAILURE
+        robocasa = retryable_native_failures("robocasa")
+        run = self.root / "render-run"
+        log = run / "private" / "robot" / "robot-worker.log"
+        log.parent.mkdir(parents=True)
+        entry = {"case": {**self.case, "run_dir": str(run)},
+                 "summary": self.oom_summary(infrastructure_error=RENDER_CORRUPTED_FAILURE)}
+        evidence = queue.oom_evidence(entry, robocasa)
+        self.assertEqual((evidence["field"], evidence["signature"]), ("infrastructure_error", "robot_render_corrupted:"))
+        # RoboDojo declares only GPU OOM (also the default); an undeclared environment retries nothing.
+        for failures in (None, retryable_native_failures("robodojo"), ()):
+            with self.subTest(failures=failures):
+                self.assertIsNone(queue.oom_evidence(entry) if failures is None else queue.oom_evidence(entry, failures))
+        entry["summary"] = self.oom_summary()
+        self.assertEqual(queue.oom_evidence(entry, robocasa)["signature"], "robot_gpu_out_of_memory:")
+        self.assertIsNone(queue.oom_evidence(entry, ()))
+        entry["summary"] = self.oom_summary(
+            infrastructure_error="bootstrap_failed: RuntimeError: robot_render_corrupted: rebuild failed: ValueError: no framebuffer")
+        self.assertEqual(queue.oom_evidence(entry, robocasa)["signature"], "robot_render_corrupted:")
+        # Native-log tail: the guard exception counts; a first-read guard warning or a wire line does not.
+        entry["summary"] = self.oom_summary(infrastructure_error="robot worker disconnected (exit=1)")
+        log.write_text("auriga render guard: robot_render_corrupted: first read\n")
+        self.assertIsNone(queue.oom_evidence(entry, robocasa))
+        log.write_text("native startup\nRuntimeError: robot_render_corrupted: unwritten read after context rebuild\n")
+        evidence = queue.oom_evidence(entry, robocasa)
+        self.assertEqual((evidence["source"], evidence["byte_offset"], evidence["signature"]),
+                         (str(log), len("native startup\n"), "robot_render_corrupted:"))
+        self.assertIsNone(queue.oom_evidence(entry))
+        entry["summary"] = self.oom_summary(infrastructure_error="codex_turn_failed: robot_render_corrupted: model text")
+        log.write_text('AURIGA_JSON {"error":"RuntimeError: robot_render_corrupted: x"}\n')
+        self.assertIsNone(queue.oom_evidence(entry, robocasa))
+
+    def test_queue_retries_render_corruption_only_for_an_environment_that_declares_it(self):
+        from auriga.robot.backends.robocasa.backend import RENDER_CORRUPTED_FAILURE
+        success = {"status": "completed", "primary_outcome": "scored_success", "native_episode": {"ended": True}}
+        render = self.oom_summary(infrastructure_error=RENDER_CORRUPTED_FAILURE)
+        for environment, launched in (("robocasa", 2), ("robodojo", 1)):
+            with self.subTest(environment=environment):
+                case = {**self.case, "run_dir": str(self.root / f"render-{environment}-run")}
+                manifest = {"cases": [case], "auriga_config": queue.Config.from_dict(
+                    {"backend": {"environment": environment}}).to_dict()}
+                result, state, launches, _, _ = self.run_retry_scenario(
+                    [(render, 1), (success, 0)], name=f"render-{environment}", manifest=manifest)
+                self.assertEqual(len(launches), launched)
+                task, = state["logical_tasks"].values()
+                self.assertEqual(task["first_attempt_outcome"], "unscored_infrastructure")
+                if environment == "robocasa":
+                    self.assertEqual(result, 0)
+                    first, second = state["cases"]
+                    self.assertEqual(first["oom_evidence"]["signature"], "robot_render_corrupted:")
+                    self.assertEqual(second["case"]["run_dir"], case["run_dir"] + ".oom-retry-01")
+                    self.assertEqual(task["final_attempt_outcome"], "scored_success")
+                else:
+                    self.assertEqual(result, 1)
+                    self.assertEqual(state["cases"][0]["retry_status"], "not_needed")
+                    self.assertIsNone(state["cases"][0]["oom_evidence"])
+
+    def test_terminal_queue_recovery_uses_the_source_manifest_environment_declarations(self):
+        from auriga.robot.backends.robocasa.backend import RENDER_CORRUPTED_FAILURE
+        render = self.oom_summary(infrastructure_error=RENDER_CORRUPTED_FAILURE)
+        case = {**self.case, "run_dir": str(self.root / "recover-render-run")}
+        manifest = {"cases": [case], "auriga_config": queue.Config.from_dict({"backend": {"environment": "robocasa"}}).to_dict()}
+        _, state, _, _, source = self.run_retry_scenario([(render, 1)], name="recover-render", manifest=manifest, stop_at=1)
+        self.assertEqual(state["cases"][-1]["retry_status"], "cancelled")
+        recovered, recovery = queue.recover_oom(source)
+        self.assertEqual(recovery["entries"][0]["case"]["run_dir"], case["run_dir"] + ".oom-retry-01")
+        self.assertEqual(recovery["prior_attempts"][0]["oom_evidence"]["signature"], "robot_render_corrupted:")
+        self.assertEqual(recovered["auriga_config"]["backend"]["environment"], "robocasa")
+        # The same terminal queue recorded as RoboDojo has no retryable evidence.
+        config = json.loads((source / "config.json").read_text())
+        config["manifest"]["auriga_config"]["backend"]["environment"] = "robodojo"
+        (source / "config.json").write_text(json.dumps(config))
+        with self.assertRaisesRegex(ValueError, "No cleanup-confirmed OOM attempts"):
+            queue.recover_oom(source)
+
+    def isolated_case(self, name, **changes):
+        return {**self.case, "run_dir": str(self.root / (name + "-run")),
+                "grasp_memory_dir": str(self.root / "case-memories" / name), **changes}
+
+    def test_fresh_memory_isolation_preflight_rejects_shared_used_or_nested_memory_before_output(self):
+        def attempt(cases, error, **manifest):
+            output = self.root / ("isolation-" + str(len(list(self.root.iterdir()))))
+            with mock.patch.object(queue.subprocess, "Popen") as launch, self.assertRaisesRegex(ValueError, error):
+                queue.run_queue({"cases": cases, "grasp_memory_isolation": "fresh_per_attempt", **manifest}, output)
+            launch.assert_not_called()
+            self.assertFalse(output.exists())
+
+        attempt([{**self.case}], "requires every case")
+        attempt([self.isolated_case("a"), self.isolated_case("b", grasp_memory_dir=self.isolated_case("a")["grasp_memory_dir"])],
+                "distinct and non-nested")
+        attempt([self.isolated_case("a", grasp_memory_dir=str(self.root / "a-run" / "memory"))], "distinct and non-nested")
+        used = self.isolated_case("used")
+        Path(used["grasp_memory_dir"]).mkdir(parents=True)
+        (Path(used["grasp_memory_dir"]) / "events.sqlite").write_text("")
+        attempt([used], "grasp_memory_dir_not_empty")
+        as_file = self.isolated_case("file")
+        Path(as_file["grasp_memory_dir"]).write_text("")
+        attempt([as_file], "grasp_memory_dir_not_a_directory")
+        linked = self.isolated_case("linked")
+        (self.root / "elsewhere").mkdir()
+        Path(linked["grasp_memory_dir"]).symlink_to(self.root / "elsewhere")
+        attempt([linked], "grasp_memory_dir_symlink_denied")
+        reserved = self.isolated_case("reserved")
+        Path(reserved["grasp_memory_dir"] + ".oom-retry-01").mkdir()
+        attempt([reserved], "retry grasp_memory_dir already exists")
+        with self.assertRaisesRegex(ValueError, "grasp_memory_isolation"):
+            queue.run_queue({"cases": [self.isolated_case("x")], "grasp_memory_isolation": "shared"}, self.root / "bad-mode")
+        # An empty directory made before launch is still fresh; undeclared manifests keep shared-path semantics.
+        empty = self.isolated_case("empty")
+        Path(empty["grasp_memory_dir"]).mkdir(parents=True)
+        self.assertEqual(queue.fresh_memory_state(empty["grasp_memory_dir"]), "empty")
+        self.assertEqual(queue.fresh_memory_state(self.root / "never-created"), "absent")
+        shared = [self.isolated_case("s1"), self.isolated_case("s2", grasp_memory_dir=self.isolated_case("s1")["grasp_memory_dir"])]
+        with mock.patch.object(queue, "sample_gpus", return_value=observation(free=0)), \
+             mock.patch.object(queue, "SAMPLE_INTERVAL_S", .001), mock.patch.object(queue.subprocess, "Popen") as launch:
+            self.assertEqual(queue.run_queue({"cases": shared}, self.root / "shared-memory", wait_timeout_s=.02), 1)
+        launch.assert_not_called()
+        self.assertNotIn("grasp_memory_isolation",
+                         json.loads((self.root / "shared-memory" / "state.json").read_text())["scheduling"])
+
+    def test_each_attempt_gets_its_own_fresh_memory_and_recovery_keeps_that_rule(self):
+        success = {"status": "completed", "primary_outcome": "scored_success", "native_episode": {"ended": True}}
+        case = self.isolated_case("fresh")
+        manifest = {"cases": [case], "grasp_memory_isolation": "fresh_per_attempt"}
+        result, state, launches, _, _ = self.run_retry_scenario([(self.oom_summary(), 1), (success, 0)],
+                                                                 name="fresh-memory", manifest=manifest)
+        self.assertEqual(result, 0)
+        memories = [case["grasp_memory_dir"], case["grasp_memory_dir"] + ".oom-retry-01"]
+        self.assertEqual([launch["args"][launch["args"].index("--grasp-memory-dir") + 1] for launch in launches], memories)
+        self.assertEqual([entry["case"]["grasp_memory_dir"] for entry in state["cases"]], memories)
+        self.assertEqual([entry["memory_check"] for entry in state["cases"]],
+                         [{"grasp_memory_dir": path, "state": "absent"} for path in memories])
+        self.assertEqual({entry["root_grasp_memory_dir"] for entry in state["cases"]}, {case["grasp_memory_dir"]})
+        self.assertEqual(state["scheduling"]["grasp_memory_isolation"], "fresh_per_attempt")
+        # A terminal queue recovered later moves the retry to the next fresh memory as well.
+        case = self.isolated_case("recover")
+        _, original, _, _, source = self.run_retry_scenario(
+            [(self.oom_summary(), 1)], name="fresh-recover", stop_at=1,
+            manifest={"cases": [case], "grasp_memory_isolation": "fresh_per_attempt"})
+        original["cases"][0]["command"] = [queue.sys.executable, "-u", "-m", "auriga.apps.gateway", "--benchmark",
+            "--run-dir", case["run_dir"], "--gpu", "0", "--grasp-memory-dir", case["grasp_memory_dir"]]
+        (source / "state.json").write_text(json.dumps(original))
+        recovered, recovery = queue.recover_oom(source)
+        entry, = recovery["entries"]
+        self.assertEqual(entry["case"]["grasp_memory_dir"], case["grasp_memory_dir"] + ".oom-retry-01")
+        self.assertEqual(entry["root_grasp_memory_dir"], case["grasp_memory_dir"])
+        self.assertEqual(recovered["cases"][0]["grasp_memory_dir"], entry["case"]["grasp_memory_dir"])
+        args = queue.recovered_command(entry, 3)
+        self.assertEqual(args[args.index("--grasp-memory-dir") + 1], case["grasp_memory_dir"] + ".oom-retry-01")
+        self.assertEqual(args[args.index("--run-dir") + 1], case["run_dir"] + ".oom-retry-01")
+
+    def test_memory_written_after_preflight_fails_only_that_case(self):
+        contaminated, clean = self.isolated_case("contaminated"), self.isolated_case("clean")
+        script = self.root / "memory-child.py"
+        script.write_text("""import json, sys
+from pathlib import Path
+run = Path(sys.argv[1])
+run.mkdir()
+(run / 'summary.json').write_text(json.dumps({'status': 'completed'}))
+""")
+        real_popen, launched = subprocess.Popen, []
+
+        def launch(args, **kwargs):
+            launched.append(args[args.index("--run-dir") + 1])
+            return real_popen([queue.sys.executable, str(script), args[args.index("--run-dir") + 1]], **kwargs)
+
+        def sample():
+            memory = Path(contaminated["grasp_memory_dir"])
+            memory.mkdir(parents=True, exist_ok=True)
+            (memory / "events.sqlite").write_text("another writer")
+            return observation(free=500000)
+        output = self.root / "contaminated-queue"
+        with mock.patch.object(queue, "sample_gpus", side_effect=sample), \
+             mock.patch.object(queue, "SAMPLE_INTERVAL_S", .001), \
+             mock.patch.object(queue.subprocess, "Popen", side_effect=launch):
+            result = queue.run_queue({"cases": [contaminated, clean], "max_parallel": 2,
+                                      "grasp_memory_isolation": "fresh_per_attempt"}, output, wait_timeout_s=30)
+        self.assertEqual(result, 1)                                  # a case of the fixed denominator never ran
+        self.assertEqual(launched, [clean["run_dir"]])
+        state = json.loads((output / "state.json").read_text())
+        self.assertEqual(state["status"], "finished")
+        first, second = state["cases"]
+        self.assertEqual((first["status"], first["not_started_reason"]), ("not_started", "grasp_memory_dir_not_fresh"))
+        self.assertIn("grasp_memory_dir_not_empty", first["memory_check"]["error"])
+        self.assertEqual((second["status"], second["memory_check"]["state"]), ("exited", "absent"))
+        events = [json.loads(line) for line in (output / "events.jsonl").read_text().splitlines()]
+        self.assertTrue(any(row["kind"] == "case_not_started" and row["reason"] == "grasp_memory_dir_not_fresh"
+                            for row in events))
+
     def test_oom_retry_has_new_episode_directory_delay_identity_and_fresh_gpu_admission(self):
         success = {"status": "completed", "primary_outcome": "scored_success", "native_episode": {"ended": True}}
         def sample(now, count):
@@ -1532,6 +1884,73 @@ if lease: lease.close()
         self.assertEqual(result, 1)
         self.assertEqual(len(launches), 1)
         self.assertEqual(state["cases"][0]["retry_status"], "exhausted")
+
+
+    def test_native_steps_executed_is_zero_only_when_provable(self):
+        from auriga.apps.evaluation.retry import native_steps_executed
+        for summary, expected in (
+                (None, None), ({}, None), ({"action_count": 0}, 0),
+                ({"action_count": 0, "native_episode": {"native_action_count": 9}}, 0),
+                ({"action_count": 1, "native_episode": {"native_action_count": 0}, "status": "stopped"}, 0),
+                ({"action_count": 1, "native_episode": {"native_action_count": 0}, "status": "unknown"}, None),
+                ({"action_count": 2, "native_episode": {"native_action_count": 31}}, 31),
+                ({"action_count": 1, "native_episode": None}, None),
+                ({"action_count": 1, "native_episode": {"native_action_count": True}}, None)):
+            with self.subTest(summary=summary):
+                self.assertEqual(native_steps_executed(summary), expected)
+
+    def test_a_recorded_verdict_is_never_retried(self):
+        from auriga.apps.evaluation.retry import oom_evidence
+        entry = {"case": {**self.case}, "summary": self.oom_summary()}
+        self.assertIsNotNone(oom_evidence(entry))
+        verdict = dict(success=True, score_scale="binary", source="native_terminal")
+        self.assertIsNone(oom_evidence({**entry, "summary": self.oom_summary(native_verdict=verdict)}))
+
+    def test_attempt_directories_are_suffixed_or_fresh_opaque_tokens(self):
+        from auriga.apps.evaluation import retry
+        self.assertEqual(retry.attempt_dir(self.root / "case", 2, None), str(self.root / "case.oom-retry-01"))
+        root = self.root / "runs" / "c0123456789ab"
+        taken = [str(self.root / "runs" / "c111111111111")]
+        (self.root / "runs" / "c222222222222").mkdir(parents=True)
+        tokens = iter(["c111111111111", "c222222222222", "c333333333333"])
+        with mock.patch.object(retry, "new_case_token", side_effect=lambda: next(tokens)):
+            self.assertEqual(retry.attempt_dir(root, 2, retry.OPAQUE_NAMING, taken),
+                             str(self.root / "runs" / "c333333333333"))      # taken and existing tokens are skipped
+        self.assertTrue(retry.CASE_TOKEN.fullmatch(retry.new_case_token()))
+        self.assertIsNone(retry.case_naming({}))
+        with self.assertRaisesRegex(ValueError, "case_naming accepts only opaque_per_attempt"):
+            retry.case_naming({"case_naming": "named"})
+
+    def test_compliant_rule_relaunches_only_pre_start_failures_also_in_offline_recovery(self):
+        from auriga.apps.evaluation import retry
+        cases = [{**self.case, "run_dir": str(self.root / "runs" / token),
+                  "grasp_memory_dir": str(self.root / "memories" / memory)}
+                 for token, memory in (("c0000000000a1", "c0000000000b1"), ("c0000000000a2", "c0000000000b2"))]
+        manifest = {"cases": cases, "grasp_memory_isolation": "fresh_per_attempt", "case_naming": "opaque_per_attempt"}
+        (self.root / "runs").mkdir()
+        pre_start = self.oom_summary(action_count=0, native_episode=None)
+        mid_episode = self.oom_summary(action_count=3, native_episode={"ended": False, "native_action_count": 120})
+        with mock.patch.object(retry, "compliance_profile", return_value="policy_observations_v2"):
+            result, state, launches, _, source = self.run_retry_scenario(
+                [(pre_start, 1), (mid_episode, 1)], name="compliant-recover", stop_at=1, manifest=manifest)
+            self.assertEqual(state["scheduling"]["relaunch_rule"], "pre_start_only")
+            # The queue stops before the scheduled relaunch starts; the attempt after native steps is refused.
+            self.assertEqual([entry["retry_status"] for entry in state["cases"][:2]],
+                             ["scheduled", "refused_after_native_steps"])
+            for entry in state["cases"][:2]:
+                entry["command"] = [queue.sys.executable, "-u", "-m", "auriga.apps.gateway", "--benchmark",
+                                    "--run-dir", entry["case"]["run_dir"], "--gpu", "0",
+                                    "--grasp-memory-dir", entry["case"]["grasp_memory_dir"]]
+            (source / "state.json").write_text(json.dumps(state))
+            recovered, recovery = queue.recover_oom(source)
+        entry, = recovery["entries"]                       # the attempt after native steps is never relaunched
+        self.assertEqual(entry["root_run_dir"], cases[0]["run_dir"])
+        for key in ("run_dir", "grasp_memory_dir"):
+            path = Path(entry["case"][key])
+            self.assertEqual(path.parent, Path(cases[0][key]).parent)
+            self.assertTrue(retry.CASE_TOKEN.fullmatch(path.name))
+            self.assertNotEqual(path, Path(cases[0][key]))
+        self.assertEqual(recovered["cases"], [entry["case"]])
 
 
 if __name__ == "__main__": unittest.main()

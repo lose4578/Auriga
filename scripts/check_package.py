@@ -19,7 +19,8 @@ from auriga.apps.library.static_assets import static_directory
 from auriga.core.config import Config
 from auriga.apps.evaluation.report import build_report
 from auriga.apps.reference.reference_api import REFERENCE_ROOT
-from auriga.cortex.context.public_task_rules import CATALOG_PATH, public_task_rules
+from auriga.cortex.context.public_task_rules import (CATALOG_PATH, ROBOCASA_CATALOG_PATH, ROBOCASA_CATALOG_V2_PATH,
+                                                     public_task_rules, robocasa_public_task_rules)
 from auriga.core.storage.store import Store
 from auriga.cortex.session.actor_source import snapshot_actor_source
 from auriga.cortex.session.codex_sandbox import CodexSandbox
@@ -41,6 +42,13 @@ for task, entry in catalog['tasks'].items():
     rules = public_task_rules(task)
     assert rules['text'] == '\n\n'.join(entry['public_rules'])
     assert '| Score | Condition |' in rules['text']
+for version, path, name in ((1, ROBOCASA_CATALOG_PATH, 'v1'), (2, ROBOCASA_CATALOG_V2_PATH, 'v2')):
+    robocasa_catalog = json.loads(path.read_text(encoding='utf-8'))
+    assert robocasa_catalog['version'] == version and len(robocasa_catalog['tasks']) == 50
+    for task, entry in robocasa_catalog['tasks'].items():
+        rules = robocasa_public_task_rules(task, name)
+        assert rules['version'] == version
+        assert rules['text'] == robocasa_catalog['heading'] + '\n' + '\n'.join('- ' + rule for rule in entry['public_rules'])
 config = Config.load(environ={})
 assert config.queue.max_parallel == 60
 assert (config.model.name, config.model.effort) == ("gpt-6.1-sol", "high")

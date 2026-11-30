@@ -1,0 +1,67 @@
+--- a/source/geniesim_benchmark/src/geniesim_benchmark/app/controllers/api_core.py
++++ b/source/geniesim_benchmark/src/geniesim_benchmark/app/controllers/api_core.py
+@@ -247,12 +247,36 @@
+         self.cloth_pin = ClothPinController(self)
+ 
+     def pause_physics(self):
+-        if not self._physics_paused.is_set():
++        """Commit a pause on the main-loop owner before inference can begin.
++
++        timeline.pause() queues a state change. A worker-thread flag alone
++        cannot acknowledge it while a world.step() is still in flight.
++        Timeline.commit() is main-thread-only in Isaac Sim 5.1.
++        """
++        def commit_pause():
++            import omni.timeline
++
++            timeline = omni.timeline.get_timeline_interface()
+             self._physics_paused.set()
+-            import omni.timeline
+-
+-            omni.timeline.get_timeline_interface().pause()
+-            logger.info("[api_core] physics paused (inference wait)")
++            timeline.pause()
++            timeline.commit()
++            if timeline.is_playing():
++                raise RuntimeError("inference_pause_not_committed")
++            world = self.ui_builder.my_world
++            logger.info("[api_core] physics pause committed (inference wait)")
++            return {
++                "clock": "paused",
++                "confirmation": "main_loop_timeline_commit",
++                "simulation_time_s": float(world.current_time),
++                "simulation_step": int(world.current_time_step_index),
++            }
++
++        if threading.current_thread() is threading.main_thread():
++            return commit_pause()
++        # Existing render scheduler runs after world.step has returned and
++        # remains serviced during paused inference. Its deadline/late-outcome
++        # semantics are preserved; a missing acknowledgement fails closed.
++        return self.run_on_render_loop(commit_pause)
+ 
+     def resume_physics(self):
+         if self._physics_paused.is_set():
+@@ -1406,7 +1430,7 @@
+         env.step() vs calling get_observation_image/depth/joint_state/
+         link_world_pose serially. See pi_env.PiEnv.get_observation."""
+         args = (image_dirs, depth_dirs, link_names, want_joint_state)
+-        if (
++        if not self.physics_paused and (
+             image_dirs is None
+             or depth_dirs is None
+             or not getattr(self, "want_camera_calibration", False)
+--- a/source/geniesim_benchmark/src/geniesim_benchmark/benchmark/task_benchmark.py
++++ b/source/geniesim_benchmark/src/geniesim_benchmark/benchmark/task_benchmark.py
+@@ -557,6 +557,11 @@
+                 should_pause = self.args.pause_physics_during_inference and self.policy.need_infer()
+                 if should_pause:
+                     self.api_core.pause_physics()
++                    # The preceding env.step observation predates the owner
++                    # pause acknowledgement. Capture at the committed state;
++                    # get_obs_bundle renders with delta_time=0 and adds no
++                    # control action or task-evaluator tick.
++                    observaion = self.env.get_observation(fetch_images=True)
+                 if self.task_mode == "infer":
+                     if self.args.interactive:
+                         while not self.data_courier.get_infer_start():

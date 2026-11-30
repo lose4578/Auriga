@@ -49,7 +49,7 @@ const json = (route, body, status = 200) => route.fulfill({ status, json: body }
 try {
   if (process.env.AURIGA_REAL_ONLY !== '1') {
     assert.ok(preview, 'synthetic checks require a preview build');
-    await page.route('**/v1/experiments**', (route) => json(route, new URL(route.request().url()).pathname.endsWith(`/${id}`) ? record : { experiments: [record], total: 1, facets: {} }));
+    await page.route(/\/v1\/experiments(?:\/[^?]*)?(?:\?.*)?$/, (route) => json(route, new URL(route.request().url()).pathname.endsWith(`/${id}`) ? record : { experiments: [record], total: 1, facets: {} }));
     await page.route(`**/runs/${id}/v1/**`, (route) => {
       const endpoint = new URL(route.request().url()).pathname.split('/v1/')[1];
       const query = new URL(route.request().url()).searchParams;

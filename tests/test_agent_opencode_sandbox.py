@@ -294,6 +294,7 @@ class SandboxSessionTest(SessionCase):
         self.assertEqual(sorted(keywords["ports"]), sorted([relay_port, mcp_port]))
         self.assertNotIn(port, keywords["ports"])
         self.assertTrue(keywords["packages"])
+        self.assertIsNone(keywords["bwrap"])                  # features.sandbox_bwrap unset: bwrap from PATH
         self.assertEqual(sandbox.actor_dir, self.root / "actor")
         self.assertIn(("/harness"), [str(target) for _, target in keywords["read_paths"]])
         self.assertTrue((self.root / "private/actor-source/auriga/__init__.py").is_file())
@@ -302,6 +303,14 @@ class SandboxSessionTest(SessionCase):
         self.assertEqual(self.sockets, [str(sandbox.ipc / "inbound" / f"{port}.sock")])
         self.assertEqual(self.clients[0][0], f"http://127.0.0.1:{port}")
         self.assertEqual(session.state, "idle")
+
+    def test_configured_bubblewrap_reaches_the_sandbox(self):
+        config = self.sandbox_config()
+        document = config.to_dict()
+        document["features"]["sandbox_bwrap"] = "/opt/pinned-bubblewrap/bwrap"
+        self.started_in_sandbox(config=type(config).from_dict(document))
+        sandbox, = FakeSandbox.instances
+        self.assertEqual(sandbox.keywords["bwrap"], "/opt/pinned-bubblewrap/bwrap")
 
     def test_sandbox_off_is_unchanged(self):
         session = self.started()

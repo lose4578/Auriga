@@ -76,6 +76,13 @@ class ToolSpec:
     # request. Default False: the call runs in arrival order behind every
     # earlier call. This is scheduling only; it never changes what a tool does.
     parallel: bool | Callable[[dict], bool] = False
+    # True: this plugin is the run's implementation of the built-in tool of the same name (e.g. a backend whose
+    # physical interface is not the unified arm schema supplies its own robot_action). create_registry then leaves
+    # that built-in declaration out instead of failing with duplicate_tool. An implementation create_registry builds
+    # for the selected backend keeps the built-in's catalog position; a tool_specs plugin registers in its own
+    # tool_specs position, after the built-ins. The name must be a built-in of that registry and is replaced at most
+    # once; registering into an existing registry (ToolRegistry.register) never replaces anything.
+    replaces_builtin: bool = False
 
     @property
     def name(self):
@@ -122,6 +129,8 @@ class ToolRegistry:
             raise ValueError('invalid_tool_api_version')
         if type(spec.parallel) is not bool and not callable(spec.parallel):
             raise ValueError('invalid_tool_parallel:' + spec.name)
+        if type(spec.replaces_builtin) is not bool:
+            raise ValueError('invalid_tool_replaces_builtin:' + spec.name)
         if spec.name.startswith('scene_') and spec.roles & {'actor', 'program'}:
             raise ValueError('reserved_tool_namespace:scene_')
         if spec.name in self.__specs:

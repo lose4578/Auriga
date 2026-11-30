@@ -1,0 +1,352 @@
+{
+ "_source": {
+  "job": "f3ec77e1",
+  "package": "20261126T031812Z-agent-3-s0005-e001-9b98824b-e2e2-48c1-b441-.json.zst",
+  "session_directory": "0005-20261126T031218Z-9b98824b-e2e2-48c1-b441-717a2c3f6142",
+  "source_revision": "48ee4a5ea32b692aba05a76fee635d4c956fc8b5",
+  "frame_index": 0,
+  "recorded_routing": {
+   "embodiment": "g2_crsb_90d_wbc",
+   "runtime": "isaac",
+   "basis": "chassis_states",
+   "refused": null,
+   "request_task_name": "open_the_door",
+   "task": "g2crsb90d_wbc_open_the_door",
+   "status": "preset"
+  },
+  "frame_bytes": 6326792,
+  "note": "params of the session's first request as the replay package stores them (image payloads and thumbnails removed); tests add tiny image_data"
+ },
+ "params": {
+  "timestamps": {
+   "head": 1795662738128932574,
+   "states": 1795662738128932574
+  },
+  "states": {
+   "head_joint_states": [
+    4.184716146937717e-07,
+    4.292831476959691e-07,
+    0.34915032982826233
+   ],
+   "arm_joint_states": [
+    1.7324819564819336,
+    -1.4510756731033325,
+    -1.5983994007110596,
+    -1.7998771667480469,
+    -0.21996018290519714,
+    0.004104570485651493,
+    0.0028789008501917124,
+    -1.7282776832580566,
+    -1.4471676349639893,
+    1.601743459701538,
+    -1.7986785173416138,
+    0.22249124944210052,
+    -0.0012498032301664352,
+    0.0014205609913915396
+   ],
+   "waist_joint_states": [
+    -0.6981472373008728,
+    1.3524949550628662,
+    -0.5999694466590881,
+    -4.995766289539461e-07,
+    2.0841836885665543e-05
+   ],
+   "gripper_states": [
+    -2.385341133503971e-07,
+    -1.9569641551697714e-07
+   ],
+   "end_pose": {
+    "base_link": {
+     "left_arm": {
+      "position": [
+       0.43444570768352253,
+       0.2847928380961308,
+       0.8485045991541446
+      ],
+      "orientation": [
+       0.702601103928217,
+       0.03486860009065125,
+       0.7099261700051598,
+       0.03377428945772486
+      ]
+     },
+     "right_arm": {
+      "position": [
+       0.43585942310667425,
+       -0.286729185289949,
+       0.8501978319364234
+      ],
+      "orientation": [
+       0.6993938733680898,
+       -0.03353836581229798,
+       0.7131547111370325,
+       -0.03367114338534701
+      ]
+     }
+    },
+    "arm_base_link": {
+     "left_arm": {
+      "position": [
+       0.32516926822372416,
+       0.3123893280253377,
+       0.2847860829307574
+      ],
+      "orientation": [
+       0.5075322030822278,
+       -0.49132189669725324,
+       0.539306388607681,
+       -0.45843481092436106
+      ]
+     },
+     "right_arm": {
+      "position": [
+       0.3264769517320189,
+       0.3106221542905779,
+       -0.28673596905385734
+      ],
+      "orientation": [
+       -0.45621413569160024,
+       0.5405994202189126,
+       -0.4944707056325802,
+       0.5050937046978116
+      ]
+     }
+    }
+   },
+   "chassis_states": [
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  "prompt": "Open the door, walk through, turn around, and close the door behind you.",
+  "robot_type": "g2a_sim",
+  "ee_type": "zhiyuan_gripper_ctek90d",
+  "task_name": "open_the_door",
+  "episode_idx": 0,
+  "episode_done": false,
+  "segments": [
+   "Move to the front of the door",
+   "turn the door handle with the right arm",
+   "open the door with the left arm",
+   "and move inside through the doorway",
+   "Then turn around, move back to the door from inside the room",
+   "and close the door"
+  ],
+  "images": {
+   "head": {
+    "encoding": "JPEG",
+    "width": 640,
+    "height": 400,
+    "snapshot_id": "a14eadda3b044a1897a440b17214492b",
+    "calibration": {
+     "available": true,
+     "snapshot_id": "a14eadda3b044a1897a440b17214492b",
+     "camera_path": "/genie/head_link3/head_front_Camera",
+     "base_path": "/genie/base_link",
+     "source": "same render product camera_params + USD",
+     "model": "opencv_pinhole",
+     "width": 640,
+     "height": 400,
+     "fx": 306.69110107421875,
+     "fy": 306.5507507324219,
+     "cx": 319.90093994140625,
+     "cy": 201.29141235351562,
+     "distortion": [
+      -0.031128238886594772,
+      0.03271407261490822,
+      0.0002466687001287937,
+      3.2653999824105995e-06,
+      -0.011283845640718937,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "frame": "base_link",
+     "units": "m",
+     "optical_to_frame": [
+      [
+       0.0018956788524315982,
+       -0.7381128940633049,
+       0.6746745600800291,
+       0.26517130501289726
+      ],
+      [
+       -0.9999342960239044,
+       0.006228294443171238,
+       0.009623512015261019,
+       0.02375300095693067
+      ],
+      [
+       -0.01130531011813272,
+       -0.6746484743670748,
+       -0.7380525902652948,
+       1.4898935765816146
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "depth_kind": "distance_to_image_plane",
+     "depth_scale_m": 0.001,
+     "rgb_depth_aligned": true,
+     "pose_checked_against_render": true,
+     "pixel_convention": "u right, v down; intrinsics at source resolution",
+     "optical_axes": "+x right, +y down, +z forward",
+     "transform_convention": "column vectors: p_base = optical_to_frame @ [x,y,z,1]"
+    }
+   },
+   "hand_left": {
+    "encoding": "JPEG",
+    "width": 1280,
+    "height": 1056,
+    "snapshot_id": "a14eadda3b044a1897a440b17214492b",
+    "calibration": {
+     "available": true,
+     "snapshot_id": "a14eadda3b044a1897a440b17214492b",
+     "camera_path": "/genie/gripper_l_camera_link/Left_Camera",
+     "base_path": "/genie/base_link",
+     "source": "same render product camera_params + USD",
+     "model": "opencv_pinhole",
+     "width": 1280,
+     "height": 1056,
+     "fx": 486.1373291015625,
+     "fy": 485.9415283203125,
+     "cx": 614.3196411132812,
+     "cy": 529.999755859375,
+     "distortion": [
+      -0.04644061625003815,
+      -0.011465538293123245,
+      0.00033718859776854515,
+      -0.00019672630878631026,
+      0.002211029641330242,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "frame": "base_link",
+     "units": "m",
+     "optical_to_frame": [
+      [
+       0.001042246173366307,
+       -0.4909475012190206,
+       0.8711885357198599,
+       0.5307383867976266
+      ],
+      [
+       -0.9952869200102392,
+       -0.08498708224675007,
+       -0.046702705571688576,
+       0.2915832268206393
+      ],
+      [
+       0.09696834833823761,
+       -0.867033878748682,
+       -0.4887222038362592,
+       0.9221513808183273
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "depth_kind": "distance_to_image_plane",
+     "depth_scale_m": 0.001,
+     "rgb_depth_aligned": true,
+     "pose_checked_against_render": true,
+     "pixel_convention": "u right, v down; intrinsics at source resolution",
+     "optical_axes": "+x right, +y down, +z forward",
+     "transform_convention": "column vectors: p_base = optical_to_frame @ [x,y,z,1]"
+    }
+   },
+   "hand_right": {
+    "encoding": "JPEG",
+    "width": 1280,
+    "height": 1056,
+    "snapshot_id": "a14eadda3b044a1897a440b17214492b",
+    "calibration": {
+     "available": true,
+     "snapshot_id": "a14eadda3b044a1897a440b17214492b",
+     "camera_path": "/genie/gripper_r_camera_link/Right_Camera",
+     "base_path": "/genie/base_link",
+     "source": "same render product camera_params + USD",
+     "model": "opencv_pinhole",
+     "width": 1280,
+     "height": 1056,
+     "fx": 465.1792907714844,
+     "fy": 465.0162048339844,
+     "cx": 630.6480102539062,
+     "cy": 527.8828125,
+     "distortion": [
+      -0.036002930253744125,
+      -0.014382577501237392,
+      -0.00022836736752651632,
+      -0.00030626903753727674,
+      0.0026454415637999773,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "frame": "base_link",
+     "units": "m",
+     "optical_to_frame": [
+      [
+       0.0011129606728415553,
+       -0.4830793284539587,
+       0.8755758811999179,
+       0.53148217546922
+      ],
+      [
+       -0.9954829117787451,
+       0.082587122979365,
+       0.04683096704641788,
+       -0.2942074829939545
+      ],
+      [
+       -0.09493436509005655,
+       -0.871672948724729,
+       -0.4808053002895082,
+       0.9246470337226594
+      ],
+      [
+       0.0,
+       0.0,
+       0.0,
+       1.0
+      ]
+     ],
+     "depth_kind": "distance_to_image_plane",
+     "depth_scale_m": 0.001,
+     "rgb_depth_aligned": true,
+     "pose_checked_against_render": true,
+     "pixel_convention": "u right, v down; intrinsics at source resolution",
+     "optical_axes": "+x right, +y down, +z forward",
+     "transform_convention": "column vectors: p_base = optical_to_frame @ [x,y,z,1]"
+    }
+   },
+   "head_depth": {
+    "encoding": "RAW_UINT16",
+    "width": 640,
+    "height": 400,
+    "snapshot_id": "a14eadda3b044a1897a440b17214492b"
+   },
+   "hand_left_depth": {
+    "encoding": "RAW_UINT16",
+    "width": 1280,
+    "height": 1056,
+    "snapshot_id": "a14eadda3b044a1897a440b17214492b"
+   },
+   "hand_right_depth": {
+    "encoding": "RAW_UINT16",
+    "width": 1280,
+    "height": 1056,
+    "snapshot_id": "a14eadda3b044a1897a440b17214492b"
+   }
+  }
+ }
+}

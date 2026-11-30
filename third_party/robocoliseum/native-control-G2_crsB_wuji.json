@@ -1,0 +1,213 @@
+{
+  "version": 1,
+  "robot_config": "G2_crsB_wuji.json",
+  "robot_usd": "robot/G2_crsB_wuji/robot_fix.usda",
+  "joint_groups": {
+    "arms": [
+      "idx21_arm_l_joint1",
+      "idx22_arm_l_joint2",
+      "idx23_arm_l_joint3",
+      "idx24_arm_l_joint4",
+      "idx25_arm_l_joint5",
+      "idx26_arm_l_joint6",
+      "idx27_arm_l_joint7",
+      "idx61_arm_r_joint1",
+      "idx62_arm_r_joint2",
+      "idx63_arm_r_joint3",
+      "idx64_arm_r_joint4",
+      "idx65_arm_r_joint5",
+      "idx66_arm_r_joint6",
+      "idx67_arm_r_joint7"
+    ],
+    "waist": [
+      "idx01_body_joint1",
+      "idx02_body_joint2",
+      "idx03_body_joint3",
+      "idx04_body_joint4",
+      "idx05_body_joint5"
+    ],
+    "head": [
+      "idx11_head_joint1",
+      "idx12_head_joint2",
+      "idx13_head_joint3"
+    ]
+  },
+  "joints": [
+    {
+      "name": "idx21_arm_l_joint1",
+      "lower_rad": -3.0717997235343044,
+      "upper_rad": 3.0717997235343044,
+      "axis": "Z",
+      "parent": "arm_base_link",
+      "child": "arm_l_link1"
+    },
+    {
+      "name": "idx22_arm_l_joint2",
+      "lower_rad": -2.0594998357879417,
+      "upper_rad": 2.0594998357879417,
+      "axis": "Z",
+      "parent": "arm_l_link1",
+      "child": "arm_l_link2"
+    },
+    {
+      "name": "idx23_arm_l_joint3",
+      "lower_rad": -3.0717997235343044,
+      "upper_rad": 3.0717997235343044,
+      "axis": "Z",
+      "parent": "arm_l_link2",
+      "child": "arm_l_link3"
+    },
+    {
+      "name": "idx24_arm_l_joint4",
+      "lower_rad": -2.4958996599201577,
+      "upper_rad": 1.01229995432539,
+      "axis": "Z",
+      "parent": "arm_l_link3",
+      "child": "arm_l_link4"
+    },
+    {
+      "name": "idx25_arm_l_joint5",
+      "lower_rad": -3.0717997235343044,
+      "upper_rad": 3.0717997235343044,
+      "axis": "Z",
+      "parent": "arm_l_link4",
+      "child": "arm_l_link5"
+    },
+    {
+      "name": "idx26_arm_l_joint6",
+      "lower_rad": -1.01229995432539,
+      "upper_rad": 1.01229995432539,
+      "axis": "Z",
+      "parent": "arm_l_link5",
+      "child": "arm_l_link6"
+    },
+    {
+      "name": "idx27_arm_l_joint7",
+      "lower_rad": -1.5358998617671522,
+      "upper_rad": 1.5358998617671522,
+      "axis": "Z",
+      "parent": "arm_l_link6",
+      "child": "arm_l_link7"
+    },
+    {
+      "name": "idx61_arm_r_joint1",
+      "lower_rad": -3.0717997235343044,
+      "upper_rad": 3.0717997235343044,
+      "axis": "Z",
+      "parent": "arm_base_link",
+      "child": "arm_r_link1"
+    },
+    {
+      "name": "idx62_arm_r_joint2",
+      "lower_rad": -2.0594998357879417,
+      "upper_rad": 2.0594998357879417,
+      "axis": "Z",
+      "parent": "arm_r_link1",
+      "child": "arm_r_link2"
+    },
+    {
+      "name": "idx63_arm_r_joint3",
+      "lower_rad": -3.0717997235343044,
+      "upper_rad": 3.0717997235343044,
+      "axis": "Z",
+      "parent": "arm_r_link2",
+      "child": "arm_r_link3"
+    },
+    {
+      "name": "idx64_arm_r_joint4",
+      "lower_rad": -2.4958996599201577,
+      "upper_rad": 1.01229995432539,
+      "axis": "Z",
+      "parent": "arm_r_link3",
+      "child": "arm_r_link4"
+    },
+    {
+      "name": "idx65_arm_r_joint5",
+      "lower_rad": -3.0717997235343044,
+      "upper_rad": 3.0717997235343044,
+      "axis": "Z",
+      "parent": "arm_r_link4",
+      "child": "arm_r_link5"
+    },
+    {
+      "name": "idx66_arm_r_joint6",
+      "lower_rad": -1.01229995432539,
+      "upper_rad": 1.01229995432539,
+      "axis": "Z",
+      "parent": "arm_r_link5",
+      "child": "arm_r_link6"
+    },
+    {
+      "name": "idx67_arm_r_joint7",
+      "lower_rad": -1.5358998617671522,
+      "upper_rad": 1.5358998617671522,
+      "axis": "Z",
+      "parent": "arm_r_link6",
+      "child": "arm_r_link7"
+    },
+    {
+      "name": "idx01_body_joint1",
+      "lower_rad": -1.0822000100357272,
+      "upper_rad": 9.999999219471626e-05,
+      "axis": "Y",
+      "parent": "base_link",
+      "child": "body_link1"
+    },
+    {
+      "name": "idx02_body_joint2",
+      "lower_rad": -9.999999219471626e-05,
+      "upper_rad": 2.65300006525615,
+      "axis": "Y",
+      "parent": "body_link1",
+      "child": "body_link2"
+    },
+    {
+      "name": "idx03_body_joint3",
+      "lower_rad": -1.9069997749189522,
+      "upper_rad": 1.0390000084661977,
+      "axis": "Y",
+      "parent": "body_link2",
+      "child": "body_link3"
+    },
+    {
+      "name": "idx04_body_joint4",
+      "lower_rad": -0.4363999572902704,
+      "upper_rad": 0.4363999572902704,
+      "axis": "X",
+      "parent": "body_link3",
+      "child": "body_link4"
+    },
+    {
+      "name": "idx05_body_joint5",
+      "lower_rad": -3.045599811046214,
+      "upper_rad": 3.045599811046214,
+      "axis": "Z",
+      "parent": "body_link4",
+      "child": "body_link5"
+    },
+    {
+      "name": "idx11_head_joint1",
+      "lower_rad": -0.7809999528571825,
+      "upper_rad": 0.7809999528571825,
+      "axis": "Z",
+      "parent": "body_link5",
+      "child": "head_link1"
+    },
+    {
+      "name": "idx12_head_joint2",
+      "lower_rad": -0.15099998545073184,
+      "upper_rad": 0.15099998545073184,
+      "axis": "X",
+      "parent": "head_link1",
+      "child": "head_link2"
+    },
+    {
+      "name": "idx13_head_joint3",
+      "lower_rad": -0.018099999578777008,
+      "upper_rad": 0.5230999988156406,
+      "axis": "Y",
+      "parent": "head_link2",
+      "child": "head_link3"
+    }
+  ]
+}

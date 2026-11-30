@@ -54,6 +54,10 @@ Slowing the arm never automatically slows the gripper; specify both explicitly w
 
 Action receipts and execution traces record the effective speed scales, planned motion/gripper step counts, and actual executed step counts alongside endpoint errors, cancellations, native terminations, and partial execution details. When speeds vary across segments, `waypoint_speed_scales` records the full resolved list, each segment trace records its own `speed_scale`, and the raw caller input is preserved under `action.speed_resolved.input`. The 250-step per-action cap accumulates across all stages and gripper ramps in the batch rather than resetting per stage.
 
+## RoboCasa Stage Programs
+
+RoboCasa's stage-program `robot_action` uses the same vocabulary per arm stage when `robocasa.speed_control` is on: `speed_preset` (`slow` 0.8, `normal` 1.0, `fast` 1.25, `faster` 1.5) or `speed_scale` (0.25 to 2.0), mutually exclusive, default `normal`, echoed as `effective_speed`. Because the RoboCasa arm is driven through the native OSC controller, which caps the Cartesian speed, a scale there does not resample a joint trajectory: it sets the motions' overhead terms (joint-path waypoint spacing and settle steps, convergence fraction, post-motion hold, stall windows, arc/twist sub-step). The mapping table and receipts are in [RoboCasa365 Backend](robocasa.md#arm-speed-robocasaspeed_control); there is no gripper speed and no run-level default speed for RoboCasa (a stage that sets neither field runs at `normal`, also in the Phase-2 condition `configs/robocasa-horizon.json`), and with `robocasa.preview_step_estimates` a preview prices a stage's speed only through its hold steps.
+
 ## Runtime Default Speed and Ablations
 
 `features.default_motion_speed_scale` sets the arm speed multiplier used when a move omits both `speed_preset` and `speed_scale` (defaulting to `1.0` in production configs). It changes only the fallback for omitted arm speed without altering named preset values or the default gripper speed (`1.0`). For example, when configured to `1.25`:

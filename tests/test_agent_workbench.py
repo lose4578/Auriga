@@ -79,14 +79,15 @@ def terminal_double():
 
 
 class FakeBackendStartupTests(unittest.IsolatedAsyncioTestCase):
-    async def start(self, capabilities, attach_spec=None, terminal=True):
+    async def start(self, capabilities, attach_spec=None, terminal=True, model=None):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         create, created = fake_session(capabilities)
         robot = SimpleNamespace(close=Mock(), execute=Mock(), reset=Mock(), evaluate=Mock())
         with patch("auriga.apps.gateway.workbench.create_session", side_effect=create):
             workbench = Workbench(Path(temporary.name) / "run", robot=robot, visual_review_model=None,
-                                  config=Config.from_dict({'features': {'self_briefing': False, 'terminal': terminal}}))
+                                  config=Config.from_dict({'features': {'self_briefing': False, 'terminal': terminal},
+                                                           'model': model or {}}))
         session, = created
         session.attach_spec = attach_spec
         self.assertIs(workbench.session, session)
@@ -113,6 +114,14 @@ class FakeBackendStartupTests(unittest.IsolatedAsyncioTestCase):
         snapshot = workbench.snapshot()
         self.assertEqual((snapshot["agent_backend"], snapshot["agent_status"], snapshot["codex_status"]),
                          ("fake_agent", "running", "running"))
+
+    async def test_manifest_records_the_configured_completion_budget(self):
+        for model, limit in (({}, 180), ({'max_completed_responses': 100}, 100)):
+            with self.subTest(model=model):
+                workbench, _, _, _ = await self.start(AgentCapabilities(), model=model)
+                manifest = json.loads((workbench.root / "manifest.json").read_text())
+                self.assertEqual(manifest["model_request_limit"], limit)
+                self.assertEqual(manifest["effective_config"]["model"]["max_completed_responses"], limit)
 
     async def test_terminal_capable_backend_attaches_with_its_spec(self):
         spec = dict(cwd=Path("/fixture/actor"), command_prefix=["fixture-tui", "--read-only"], env={"A": "1"},

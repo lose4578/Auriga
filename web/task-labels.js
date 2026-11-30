@@ -1,6 +1,15 @@
 // Task identifiers follow the RoboDojo task configuration names. Keep the
 // original identifier in titles and filter values so saved links still work.
 const taskNames = {
+  g2op_if_pick_block_color: '按颜色拾取方块',
+  g2op_if_pick_block_number: '按数量拾取方块',
+  g2op_if_straighten_object: '摆正物体',
+  g2op_spatial_place_object_relative_position: '按相对位置放置物体',
+  g2op_manip_place_block_into_box: '方块入盒',
+  g2op_manip_pour_workpiece: '倾倒工件',
+  g2op_manip_scoop_popcorn: '舀取爆米花',
+  g2op_robust_camposgen_pick_block_color: '按颜色拾取方块（相机位置扰动）',
+  g2op_robust_camqualgen_pick_block_color: '按颜色拾取方块（图像质量扰动）',
   align_blocks: '对齐积木',
   arrange_largest_number: '排列最大数字',
   build_tower: '搭建高塔',
@@ -54,11 +63,12 @@ export function taskLabel(task) {
 
 export function environmentLabel(record = {}) {
   const manifest = record.manifest || {}, runtime = record.runtime || {}, metadata = record.metadata || {};
-  const identifiers = [record.environment, metadata.environment, record.data_origin, metadata.data_origin,
+  const identifiers = [record.environment, record.summary?.environment, metadata.environment, record.data_origin, metadata.data_origin,
     manifest.data_origin, runtime.capabilities?.data_origin, manifest.capabilities?.data_origin,
     runtime.capabilities?.backend, manifest.capabilities?.backend, record.summary?.runtime_protocol,
     manifest.runtime_protocol].filter((value) => typeof value === 'string' && value);
   if (identifiers.some((value) => /synthetic|fixture/i.test(value))) return '合成测试环境';
+  if (identifiers.some((value) => /robocoliseum/i.test(value))) return 'RoboColiseum 仿真环境';
   if (identifiers.some((value) => /robodojo/i.test(value))) return 'RoboDojo 仿真环境';
   if (identifiers.some((value) => /roboprobe/i.test(value))) return 'RoboProbe 仿真环境';
   return identifiers[0] || '环境未注明';

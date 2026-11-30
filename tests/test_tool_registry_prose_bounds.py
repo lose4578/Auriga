@@ -184,5 +184,64 @@ class RegistryProseBoundsTest(unittest.TestCase):
         self.assertEqual(problems, [])
 
 
+# The v1 texts of the RoboCasa tools (robocasa.legacy_observation_contract, the parity condition) are the v1
+# adaptation's model-visible definitions byte for byte (port parity gate C2, checked against the v1 startup render),
+# so their schema bounds are not all restated in prose. They are exempt from the rule above, with each tool's gap count
+# pinned so that no new gap enters silently. The current contracts every other RoboCasa run publishes pass the rule.
+# RoboCasa runs only on the Codex agent backend (robocasa_requires_codex_agent_backend).
+ROBOCASA_PARITY_GAPS = {'back_project_batch': 6, 'query_world_map': 2, 'robot_action': 87, 'success_criteria': 0,
+                        'task_progress': 0, 'object_table': 8}
+
+
+def robocasa_specs(cameras, *, legacy_text, world_maps=True, task_queries=False):
+    from auriga.runtime.tools.plugins.robocasa import RoboCasaToolPort, make_robocasa_tools
+    from auriga.runtime.tools.plugins.robocasa_object_table import make_robocasa_object_table_tool
+    specs = make_robocasa_tools(RoboCasaToolPort(None, None, None), cameras=cameras, world_maps=world_maps,
+                                task_queries=task_queries, legacy_text=legacy_text)
+    specs.append(make_robocasa_object_table_tool(lambda arguments, correlation: None, cameras=cameras,
+                                                 legacy_text=legacy_text))
+    return specs
+
+
+class RoboCasaParityExemptionTest(unittest.TestCase):
+    def test_robocasa_parity_tools_keep_exactly_their_v1_gaps(self):
+        specs = robocasa_specs(('agentview', 'wrist', 'navview'), legacy_text=True, task_queries=True)
+        self.assertEqual({spec.name: len(gaps(spec.definition)) for spec in specs}, ROBOCASA_PARITY_GAPS)
+
+    def test_the_current_robocasa_contracts_state_every_bound_enum_and_default(self):
+        for cameras, world_maps in ((('agentview', 'agentview_right', 'wrist'), True),
+                                    (('agentview', 'wrist'), False), (('agentview', 'wrist', 'navview'), True)):
+            with self.subTest(cameras=cameras, world_maps=world_maps):
+                specs = robocasa_specs(cameras, legacy_text=False, world_maps=world_maps)
+                problems = ['%s%s %s=%r' % (spec.name, path, keyword, value)
+                            for spec in specs for path, keyword, value in gaps(spec.definition)]
+                self.assertEqual(problems, [], '\n' + '\n'.join(problems))
+
+    def test_the_compliant_condition_publishes_only_tools_without_gaps(self):
+        # The RoboCasa catalogue exactly as the Workbench builds it for configs/robocasa.json and for the Phase-2
+        # condition configs/robocasa-horizon.json (its step budget and step-cost texts included), also with
+        # robocasa.carry_safety on (its rules and stage field), and for the development condition
+        # configs/robocasa-dev.json (the version 2 rules and carry safety on the Phase-2 contract).
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import auriga.core.config as config_module
+        from auriga.apps.gateway.workbench import _robocasa_tool_specs
+        root = Path(__file__).resolve().parents[1]
+        for name, carry_safety in (('robocasa.json', False), ('robocasa-horizon.json', False),
+                                   ('robocasa-horizon.json', True), ('robocasa-dev.json', False)):
+            with self.subTest(condition=name, carry_safety=carry_safety), tempfile.TemporaryDirectory() as directory, \
+                    patch.object(config_module, 'LOCAL_CONFIG_PATH', Path(directory) / 'no-local-config.json'):
+                config = Config.load(root / 'configs' / name, environ={})
+                if carry_safety:
+                    config = config.with_overrides({'robocasa': {'carry_safety': True}})
+                specs = _robocasa_tool_specs(config, None)
+                self.assertEqual([spec.name for spec in specs],
+                                 ['back_project_batch', 'query_world_map', 'robot_action', 'object_table'])
+                problems = ['%s%s %s=%r' % (spec.name, path, keyword, value)
+                            for spec in specs for path, keyword, value in gaps(spec.definition)]
+                self.assertEqual(problems, [], '\n' + '\n'.join(problems))
+
+
 if __name__ == '__main__':
     unittest.main()

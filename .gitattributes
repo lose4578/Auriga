@@ -10,5 +10,6 @@
 
 # Preserve unified-diff context lines in external-checkout patches.
 docs/development/patches/*.patch -text whitespace=-blank-at-eol,-blank-at-eof
+patches/robocoliseum/*.patch -text whitespace=-blank-at-eol,-blank-at-eof
 # Native CAD files retain their original line endings.
 auriga/robot/model/robot_information_data/*/cad/*.STEP -text whitespace=cr-at-eol

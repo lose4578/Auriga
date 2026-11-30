@@ -102,6 +102,7 @@
     "operation_candidates": false,
     "preview_intent": false,
     "recovery_evidence": true,
+    "persist_until_terminal": "off",
     "action_trajectory_delivery": "automatic",
     "pi05": false,
     "wall_oss": false,
@@ -145,6 +146,11 @@
     "codex_home": "~/.codex",
     "price_card": null,
     "native_memories": true,
+    "max_completed_responses": 180,
+    "request_model_aliases": [],
+    "http_503_provider_unavailable": false,
+    "auto_compact_token_limit": null,
+    "compaction_tool_namespaces": false,
     "transport_recovery": {
       "max_rounds": 10,
       "initial_delay_s": 60,
@@ -152,6 +158,14 @@
       "max_delay_s": 600,
       "max_episode_delay_s": 3600,
       "transport_incomplete": true
+    },
+    "route_failover": {
+      "routes": [],
+      "failures": 2,
+      "primary": "primary",
+      "start_route": 0,
+      "primary_probe_interval_s": 600,
+      "retry_delay_cap_s": 5
     }
   },
   "backend": {

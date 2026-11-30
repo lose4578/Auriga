@@ -78,9 +78,9 @@ relay wiring, and shutdown order both MCP backends share. See [MCP tool catalogu
 ### Relay wire adapters and client profiles
 
 One relay, [`ModelRequestProxy`](../../auriga/cortex/session/model_proxy.py), carries every generic policy (the
-180-call budget, retries, the recovery gate, cancellation, evidence attribution, activity clocks, the image-trim/reuse
-state machine, egress scrub). Format-specific behaviour lives in a `WireAdapter`
-([`cortex/session/wire/`](../../auriga/cortex/session/wire/)): `openai_responses.py` (Codex and OpenCode),
+episode completion budget `model.max_completed_responses`, retries, the recovery gate, cancellation, evidence
+attribution, activity clocks, the image-trim/reuse state machine, egress scrub). Format-specific behaviour lives in a
+`WireAdapter` ([`cortex/session/wire/`](../../auriga/cortex/session/wire/)): `openai_responses.py` (Codex and OpenCode),
 `anthropic_messages.py` (Claude Code and OpenCode); `openai_chat` has no relay adapter yet (OpenCode refuses to start
 on it). A `ClientProfile` ([`wire/base.py`](../../auriga/cortex/session/wire/base.py)) selects per-client delivery
 behaviour: `early_stream` (Codex: stream opens immediately; OpenCode/Claude Code on `client_loop_guard`: deferred
@@ -295,16 +295,22 @@ hacking). Every backend runs its native agent in the same bubblewrap namespace (
 
 - Inside: the agent's own binary (read-only), its run-private state directories (read-write), the actor directory
   (cwd and `HOME`), the published Harness source snapshot at `/harness` (read-only; written to
-  `<run>/private/actor-source`), the system runtime, `rg` and the PyPI proxy. The relay (and the MCP endpoint for
-  Claude Code and OpenCode) is reached at its unchanged `127.0.0.1` port through run-owned Unix sockets; the host
-  reaches OpenCode's HTTP server only through `<ipc>/inbound/<port>.sock` (no host TCP listener).
+  `<run>/private/actor-source`; absent when the environment's backend publishes none, which RoboCasa declares), the
+  system runtime, `rg` and the PyPI proxy (absent with `features.sandbox_package_egress=false`, Codex only). The
+  relay (and the MCP endpoint for Claude Code and OpenCode) is reached at its unchanged `127.0.0.1` port through
+  run-owned Unix sockets; the host reaches OpenCode's HTTP server only through `<ipc>/inbound/<port>.sock` (no host
+  TCP listener).
 - Never mounted: the checkout, the user's home, RoboDojo and simulator assets, the run's observer data. The network
   namespace has only `lo`.
 - Recorded: `runtime/agent.isolation` and `manifest.agent_backend.isolation` =
-  `bubblewrap_namespaces_package_egress_v1` (`disabled` without the sandbox); a resume across modes is refused.
-- Host requirement: Linux with `bwrap` and system `python3`; unprivileged user namespaces are preferred, otherwise the
-  rootful `sudo -n bwrap` + `setpriv --clear-groups` fallback is used (also on hosts where the gateway user has
-  supplementary groups). The launch gate cannot probe this, so a host without bubblewrap fails at session start with
+  `bubblewrap_namespaces_package_egress_v1` (`bubblewrap_namespaces_no_package_egress_v1` without package egress,
+  `disabled` without the sandbox); a resume across modes is refused.
+- Host requirement: Linux with `bwrap` (`features.sandbox_bwrap` names a pinned build; >= 0.8 for
+  `--disable-userns`) and system `python3`; unprivileged user namespaces are preferred, otherwise the rootful
+  `sudo -n bwrap` + `setpriv --clear-groups` fallback is used (also on hosts where the gateway user has supplementary
+  groups). The evaluation queue's sandbox preflight accepts only the unprivileged path
+  ([host requirements](configuration.md#host-requirements-and-the-queue-preflight)). The launch gate cannot probe
+  this, so a host without bubblewrap fails at session start with
   `codex_sandbox_bubblewrap_not_found_on_path_or_os_defpath` (Codex) or
   `agent_sandbox_bubblewrap_not_found_on_path_or_os_defpath` (Claude Code, OpenCode) before the native agent
   starts; nothing ever falls back to unsandboxed execution.
@@ -407,6 +413,13 @@ by-design difference, not a bug:
   was verified for Claude Code and OpenCode only before the final fixes.
 - `features.lean_projection` (Responses-shaped history projection) is Codex-only
   (`lean_projection_requires_codex_backend`).
+- `model.request_model_aliases`, `model.compaction_tool_namespaces`, `model.auto_compact_token_limit` and
+  `model.route_failover` are Codex-only as well; `Config` refuses a non-default value with another backend
+  (`request_model_aliases_require_codex_backend`, `compaction_tool_namespaces_requires_codex_backend`,
+  `auto_compact_token_limit_requires_codex_backend`, `route_failover_requires_codex_backend`), and RoboCasa and
+  RoboColiseum runs need Codex (`robocasa_requires_codex_agent_backend`, `robocoliseum_requires_codex_agent_backend`).
+  A positive `model.max_completed_responses` and `model.http_503_provider_unavailable` apply to every backend's relay;
+  a `null` budget (no cap) is Codex-only (`uncapped_model_budget_requires_codex_backend`).
 - Claude Code's own MCP image re-encoding (images over 512,000 bytes or 2000 px per side) is a recorded per-harness
   difference, not mitigated by new host logic (image transport otherwise uses the same trim/reuse logic, byte for
   byte, on every backend).

@@ -1,0 +1,181 @@
+{
+  "evidence": "native8-20261106-v1/native-pause-l0-i0-s1 completed native diagnostics; reduced read-only fixture",
+  "native_revision": "1c925cde6ebfef167d34e946d4641f134db89dd0",
+  "renderer": {
+    "cameraModel": "pinhole",
+    "cameraProjection": [
+      0.9907597503734277,
+      0,
+      0,
+      0,
+      0,
+      1.5852156005974845,
+      0,
+      0,
+      0,
+      0,
+      9.999999786482582e-10,
+      -1,
+      0,
+      0,
+      0.009999999786482581,
+      0
+    ],
+    "cameraViewTransform": [
+      -0.00034397985330850313,
+      0.8545072104998793,
+      -0.5194394179127876,
+      0,
+      -0.9999343481721417,
+      -0.0062432769170768405,
+      -0.009608373373823352,
+      0,
+      -0.011453428456781515,
+      0.5194020106786763,
+      0.8544532581010699,
+      0,
+      0.03972836144010644,
+      -0.5005629820723847,
+      -1.337437866788102,
+      1.0000000000000002
+    ],
+    "renderProductResolution": [
+      640,
+      400
+    ],
+    "cameraAperture": [
+      3.8959999084472656,
+      2.453000068664551
+    ],
+    "cameraApertureOffset": [
+      0,
+      0
+    ],
+    "cameraFocalLength": 1.9299999475479126,
+    "cameraNearFar": [
+      0.009999999776482582,
+      10000000
+    ],
+    "metersPerSceneUnit": 1,
+    "cameraOpenCVFx": 0,
+    "cameraOpenCVFy": 0
+  },
+  "formal_calibration": {
+    "available": true,
+    "model": "opencv_pinhole",
+    "width": 640,
+    "height": 400,
+    "fx": 306.69110107421875,
+    "fy": 306.5507507324219,
+    "cx": 319.90093994140625,
+    "cy": 201.29141235351562,
+    "distortion": [
+      -0.031128238886594772,
+      0.03271407261490822,
+      0.0002466687001287937,
+      3.2653999824105995e-06,
+      -0.011283845640718937,
+      0,
+      0,
+      0
+    ],
+    "frame": "base_link",
+    "units": "m",
+    "optical_to_frame": [
+      [
+        -0.0003439798533082042,
+        -0.8545072104998791,
+        0.5194394179127875,
+        0.4430303747695108
+      ],
+      [
+        -0.9999343481721418,
+        0.006243276917076925,
+        0.009608373373822917,
+        0.02374999656933248
+      ],
+      [
+        -0.011453428456781843,
+        -0.5194020106786762,
+        -0.8544532581010699,
+        1.4032265582876857
+      ],
+      [
+        0,
+        0,
+        0,
+        0.9999999999999998
+      ]
+    ],
+    "depth_kind": "distance_to_image_plane",
+    "depth_scale_m": 0.001,
+    "rgb_depth_aligned": true,
+    "pose_checked_against_render": true,
+    "pixel_convention": "u right, v down; intrinsics at source resolution",
+    "optical_axes": "+x right, +y down, +z forward",
+    "transform_convention": "column vectors: p_base = optical_to_frame @ [x,y,z,1]"
+  },
+  "base_world_fabric": [
+    [
+      1,
+      0,
+      0,
+      -0.7099999785423279
+    ],
+    [
+      0,
+      1,
+      0,
+      9.313225746154785e-10
+    ],
+    [
+      0,
+      0,
+      1,
+      2.9802322387695312e-08
+    ],
+    [
+      0,
+      0,
+      0,
+      1
+    ]
+  ],
+  "clock_aligned": true,
+  "pause_intervals": [
+    {
+      "kind": "inference_pause",
+      "before": {
+        "time_s": 1.2333333976566792,
+        "paused": true,
+        "recorded_at": "2026-11-06T09:06:44.800187+00:00"
+      },
+      "after": {
+        "time_s": 1.2500000651925802,
+        "paused": true,
+        "recorded_at": "2026-11-06T09:06:46.052474+00:00"
+      },
+      "status": "checked",
+      "passed": false,
+      "simulation_time_delta_s": 0.01666666753590107,
+      "policy_payload_modified": false
+    },
+    {
+      "kind": "inference_pause",
+      "before": {
+        "time_s": 1.2666667327284813,
+        "paused": true,
+        "recorded_at": "2026-11-06T09:06:46.140155+00:00"
+      },
+      "after": {
+        "time_s": 1.2666667327284813,
+        "paused": true,
+        "recorded_at": "2026-11-06T09:06:46.356049+00:00"
+      },
+      "status": "checked",
+      "passed": true,
+      "simulation_time_delta_s": 0,
+      "policy_payload_modified": false
+    }
+  ]
+}

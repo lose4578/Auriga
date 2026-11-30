@@ -1,0 +1,188 @@
+{
+  "_doc": "Per-robot robocoliseum overlays for configs/robocoliseum-submission-s2.json (Season II board v2, submission_compliance on). Merge one profile's 'robocoliseum' object over the base file's robocoliseum section for the robot the official client routes (wire robot_type/ee_type). Source: the p3m62 final run (the operator runner's coverage-task overrides and embodiment entries, deployment paths left out) minus every option compliance.py forbids; docs/design/robocoliseum-submission-compliance.md lists what was removed. native_episode_rows is the native runtime's finalization hold length (not model-visible). Newton and MuJoCo set default_timeout_policy 'rows' (timeout_s_per_row 2.0 and 1.0 s, clamped to 60..300 s): online they run about 1.27 and 0.6 s per row, so the fixed 60 s default timed out every chunk above about 50 (Newton) or 100 (MuJoCo) rows as action.status_unknown. Hosted-only keys beside 'robocoliseum' (never merged into the Auriga config): hosted_hold_only (bool) makes the hosted agent answer every frame of that robot's sessions with a hold of the request's own measured arm and effector joints repeated over hosted_hold_rows rows (int 1..600, default 100), pinned to each episode's first frame, launching no Auriga episode; hosted_hold_tasks (optional list of request task names) limits it to those tasks (episode.hold_only_profiles; docs/development/robocoliseum-hosted.md, Hold-only policy).",
+  "base": "robocoliseum-submission-s2.json",
+  "profiles": {
+    "g2_omnipicker": {
+      "_tasks": "g2op_crsemb_*",
+      "robocoliseum": {}
+    },
+    "g1_omnipicker": {
+      "_tasks": "g1_crsemb_* (g1op_crsemb_*)",
+      "robocoliseum": {
+        "contact_geometry": "off",
+        "ik_alternatives": false,
+        "ik_seeds": "single",
+        "embodiment_profile": "g1_omnipicker",
+        "native_robot_config": "G1_omnipicker.json",
+        "control_binding": "../third_party/robocoliseum/native-control-G1_omnipicker.json",
+        "gripper_center_offset_m": 0.14308,
+        "s2_robot_notes_scope": "all"
+      }
+    },
+    "arx": {
+      "_tasks": "arxone_crsemb_*",
+      "robocoliseum": {
+        "contact_geometry": "off",
+        "ik_alternatives": false,
+        "ik_seeds": "single",
+        "embodiment_profile": "arx",
+        "native_robot_config": "arx.json",
+        "control_binding": "../third_party/robocoliseum/native-control-arx.json",
+        "ik_solver_config": null,
+        "s2_robot_notes_scope": "all"
+      }
+    },
+    "agilex": {
+      "_tasks": "agilex_crsemb_*",
+      "robocoliseum": {
+        "contact_geometry": "off",
+        "ik_alternatives": false,
+        "ik_seeds": "single",
+        "embodiment_profile": "agilex",
+        "native_robot_config": "agilex.json",
+        "control_binding": "../third_party/robocoliseum/native-control-agilex.json",
+        "ik_solver_config": null,
+        "s2_robot_notes_scope": "all"
+      }
+    },
+    "g2_crsb_90d": {
+      "_tasks": "g2crsb90d_finemanip_*",
+      "robocoliseum": {
+        "grasp_settle_rows": 60,
+        "grasp_outcome_receipts": true,
+        "grasp_outcome_version": "v2",
+        "grasp_empty_gap_rad": 0.003,
+        "motion_risk_report": true,
+        "motion_risk_near_reference": "descent",
+        "ik_jaw_symmetry": "report",
+        "ik_jaw_symmetry_after_preview": true,
+        "jaw_axis_report": true,
+        "blocked_contact_receipts": true,
+        "pinch_point": true,
+        "contact_geometry": "off",
+        "embodiment_profile": "g2_crsb_90d",
+        "native_robot_config": "G2_crsB_90d.json",
+        "control_binding": "../third_party/robocoliseum/native-control-G2_crsB_90d.json",
+        "gripper_center_offset_m": 0.185
+      }
+    },
+    "g2_crsb_90d_wbc": {
+      "_tasks": "g2crsb90d_wbc_* arms only (--wbc-embodiment g2_crsb_90d_wbc, not the default): the chassis profile without base control",
+      "robocoliseum": {
+        "grasp_settle_rows": 60,
+        "grasp_outcome_receipts": true,
+        "grasp_outcome_version": "v2",
+        "grasp_empty_gap_rad": 0.003,
+        "motion_risk_report": true,
+        "motion_risk_near_reference": "descent",
+        "ik_jaw_symmetry": "report",
+        "ik_jaw_symmetry_after_preview": true,
+        "jaw_axis_report": true,
+        "blocked_contact_receipts": true,
+        "pinch_point": true,
+        "contact_geometry": "off",
+        "embodiment_profile": "g2_crsb_90d",
+        "native_robot_config": "G2_crsB_90d_wbc.json",
+        "control_binding": "../third_party/robocoliseum/native-control-G2_crsB_90d_wbc.json",
+        "gripper_center_offset_m": 0.185,
+        "s2_robot_notes_scope": "all"
+      }
+    },
+    "g2_crsb_90d_wbc_chassis": {
+      "_tasks": "g2crsb90d_wbc_* with base control (the hosted default --wbc-embodiment)",
+      "robocoliseum": {
+        "grasp_settle_rows": 60,
+        "grasp_outcome_receipts": true,
+        "grasp_outcome_version": "v2",
+        "grasp_empty_gap_rad": 0.003,
+        "motion_risk_report": true,
+        "motion_risk_near_reference": "descent",
+        "ik_jaw_symmetry": "report",
+        "ik_jaw_symmetry_after_preview": true,
+        "jaw_axis_report": true,
+        "blocked_contact_receipts": true,
+        "pinch_point": true,
+        "contact_geometry": "off",
+        "embodiment_profile": "g2_crsb_90d",
+        "native_robot_config": "G2_crsB_90d_wbc.json",
+        "control_binding": "../third_party/robocoliseum/native-control-G2_crsB_90d_wbc.json",
+        "gripper_center_offset_m": 0.185,
+        "chassis_control": true,
+        "chassis_engage_hold": true,
+        "s2_robot_notes_scope": "all"
+      }
+    },
+    "g2_crsb_wuji": {
+      "_tasks": "g2crsbwuji_dexmanip_{cover_cup_lid,pick_up_a_package,stack_bowls,take_the_book,take_the_scissors}",
+      "robocoliseum": {
+        "contact_geometry": "off",
+        "ik_alternatives": false,
+        "ik_seeds": "single",
+        "embodiment_profile": "g2_crsb_wuji",
+        "native_robot_config": "G2_crsB_wuji.json",
+        "control_binding": "../third_party/robocoliseum/native-control-G2_crsB_wuji.json",
+        "hand_synergy_preset": "power",
+        "s2_robot_notes_scope": "all",
+        "native_runtime": "isaac"
+      }
+    },
+    "g2_crsb_wuji_libuipc": {
+      "_tasks": "g2crsbwuji_dexmanip_{fold_cloth,cloth_hanger,drawstring_bag}",
+      "robocoliseum": {
+        "contact_geometry": "off",
+        "ik_alternatives": false,
+        "ik_seeds": "single",
+        "embodiment_profile": "g2_crsb_wuji",
+        "native_robot_config": "G2_crsB_wuji.json",
+        "control_binding": "../third_party/robocoliseum/native-control-G2_crsB_wuji.json",
+        "hand_synergy_preset": "power",
+        "s2_robot_notes_scope": "all",
+        "native_runtime": "libuipc",
+        "native_episode_rows": 2400,
+        "keepalive_hold_s": 85.0,
+        "finalize_episode_done": false,
+        "startup_timeout_s": 1800.0
+      }
+    },
+    "g2_crsb_wuji_newton": {
+      "_tasks": "g2crsbwuji_dexmanip_wok_flip",
+      "hosted_hold_only": true,
+      "hosted_hold_rows": 75,
+      "hosted_hold_tasks": ["wok_flip"],
+      "hosted_hold_reason": "2026-11-23 job bfda3df0: while the robot held the wok the engine's wok task progress turned terminal-failed mid-chunk and stayed failed after every reset of the shared Newton engine, so each later layout ended at its first frame without a policy request, recorded no observer frame, and the batch failed finalization (layout 1 has no recorded observer frames); three attempts, case failed. Held still, the score stays 0 and every episode reaches its step limit. 75 rows: the longest chunk bfda3df0 already ran through the tunnel (no idle gap above about 95 s).",
+      "robocoliseum": {
+        "contact_geometry": "off",
+        "ik_alternatives": false,
+        "ik_seeds": "single",
+        "embodiment_profile": "g2_crsb_wuji",
+        "native_robot_config": "G2_crsB_wuji.json",
+        "control_binding": "../third_party/robocoliseum/native-control-G2_crsB_wuji-arms.json",
+        "hand_synergy_preset": "power",
+        "s2_robot_notes_scope": "all",
+        "native_runtime": "newton",
+        "native_episode_rows": 600,
+        "startup_timeout_s": 1800.0,
+        "default_timeout_policy": "rows",
+        "timeout_s_per_row": 2.0
+      }
+    },
+    "g2_crsb_wuji_mujoco": {
+      "_tasks": "g2crsbwuji_dexmanip_rubik_cube_solve",
+      "robocoliseum": {
+        "contact_geometry": "off",
+        "ik_alternatives": false,
+        "ik_seeds": "single",
+        "embodiment_profile": "g2_crsb_wuji",
+        "native_robot_config": "G2_crsB_wuji.json",
+        "control_binding": "../third_party/robocoliseum/native-control-G2_crsB_wuji-arms.json",
+        "hand_synergy_preset": "power",
+        "s2_robot_notes_scope": "all",
+        "native_runtime": "mujoco",
+        "native_episode_rows": 900,
+        "keepalive_hold_s": 45.0,
+        "default_timeout_policy": "rows",
+        "timeout_s_per_row": 1.0
+      }
+    }
+  }
+}

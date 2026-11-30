@@ -80,6 +80,7 @@ DENIAL_MESSAGES = MappingProxyType({
     "transport_blocked": "auriga_model_transport_blocked",
     "budget": "auriga_model_budget_exhausted",
     "client_retry_runaway": "auriga_client_retry_runaway",
+    "episode_closed": "auriga_episode_closed",
 })
 NO_RETRY_HEADERS = MappingProxyType({"Content-Type": "application/json", "x-should-retry": "false"})
 # Upper bound (bytes) of a gzip-decoded request body; the relay bounds the raw body the same way.

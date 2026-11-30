@@ -66,7 +66,8 @@ def robot_calibration_information(harness) -> dict:
         validate_observation(bundle)
         if not isinstance(identity, dict) or any(bundle.get(key) != identity.get(key) for key in IDENTITY):
             raise ValueError("calibration_observation_identity_mismatch")
-        if type(bundle.get("sim_step")) is not int or not bundle.get("step_domain"):
+        from ...core.sample_alignment import same_sample
+        if not same_sample(bundle, bundle):
             raise ValueError("calibration_observation_step_unavailable")
         frames = bundle.get("cameras")
         if not isinstance(frames, list) or not frames:
@@ -77,7 +78,7 @@ def robot_calibration_information(harness) -> dict:
             name = frame["camera_id"]
             if name in cameras:
                 raise ValueError("calibration_duplicate_camera")
-            if any(frame.get(key) != bundle[key] for key in ("sim_step", "step_domain")):
+            if not same_sample(bundle, frame):
                 raise ValueError("calibration_camera_step_mismatch")
             calibration = _document(store, frame.get("calibration_ref"), "camera_calibration", profile, cache)
             poses = _document(store, frame.get("pose_sample_ref"), "camera_pose_sample", profile, cache)
@@ -87,8 +88,12 @@ def robot_calibration_information(harness) -> dict:
                     or reference_frame is not None and frame_name != reference_frame):
                 raise ValueError("calibration_reference_frame_mismatch")
             reference_frame = frame_name
-            if any(poses.get(key) != bundle[key] for key in ("sim_step", "step_domain")):
+            if not same_sample(bundle, poses):
                 raise ValueError("calibration_pose_step_mismatch")
+            if calibration.get("cameras", {}).get(name, {}).get("available") is False:
+                cameras[name] = dict(available=False, reason=calibration["cameras"][name].get("reason", "not_supplied"))
+                unavailable.append("cameras." + name + ".calibration")
+                continue
             static, sample = calibration["cameras"][name], poses["cameras"][name]
             if not isinstance(static, dict) or not isinstance(sample, dict):
                 raise ValueError("calibration_camera_record_missing")

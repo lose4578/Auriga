@@ -24,9 +24,31 @@ from ...core.contracts import canonical, digest, utc_now
 from ...core.observation_policy import LEGACY_ACTOR_PROFILE, reject_privileged, allows_depth
 from ...core.storage.store import Store
 from ...cortex.session.system_runtime import runtime_library_paths, stdlib_runtime_entries, system_library_path
+from .isolation import landlock_abi, program_network_isolation
 
 TERMINAL = {'succeeded','failed','cancelled','unknown'}
 ACTION_RESERVE_S = 5.0
+# Artifacts holding a stored tool reply ({success, contentItems}); its top-level success is the call status.
+TOOL_REPLY_ARTIFACTS = frozenset({'program_action_reply', 'program_visual_reply'})
+
+
+def isolation_policy(sandbox_enabled, read_paths, workspace, limits, env):
+    """The launcher policy of one program, saved as ``private/isolation-<job>.json`` (observer-only).
+
+    The launcher (``isolation.py``) reads ``sandbox_enabled``, the read/write paths, the empty TCP allowlist with
+    socket denial, ``bounded_program``, ``limits`` and ``env``. With the sandbox on the record also carries
+    ``landlock_abi`` (the kernel's Landlock ABI, 0 = none) and ``network_isolation``, the mode the launcher applies
+    on that kernel (``isolation.program_network_isolation``: ``landlock_tcp_and_seccomp_socket_denial`` on ABI >= 4,
+    ``seccomp_socket_denial`` below); the launcher decides the same way on the same kernel and ignores both keys.
+    """
+    policy = {'sandbox_enabled': sandbox_enabled, 'read_paths': read_paths,
+              'write_paths': [str(workspace), '/dev/null', '/dev/urandom'], 'tcp_ports': [],
+              'deny_socket_creation': True, 'bounded_program': True, 'limits': limits, 'env': env}
+    if sandbox_enabled:
+        abi = landlock_abi()
+        policy.update(landlock_abi=abi, network_isolation=program_network_isolation(
+            policy['tcp_ports'], policy['deny_socket_creation'], abi)[1])
+    return policy
 
 
 def program_runtime(root, *, sandbox_enabled=True):
@@ -110,6 +132,15 @@ class ProgramServices:
     cancel_action: Callable[[str], bool]
     sandbox_enabled: bool = True
     workspace_modules: tuple = ()
+    # ``check(value, location)`` for every JSON artifact a program reads: under a compliant condition it raises (and
+    # records the violation) when the value carries an evaluator field at any depth (Harness._evaluator_boundary),
+    # otherwise it returns. None (default, synthetic hosts): no check.
+    evaluator_check: Callable[[object, str], None] | None = None
+    # Whether the run's condition keeps every evaluator-named field out of actor- and program-readable data (a
+    # compliance profile; read at call time). The action summary then leaves out its constant task_success marker.
+    # None (default): the marker stays.
+    withhold_evaluator_fields: Callable[[], bool] | None = None
+    default_timeout: Callable[[str], float | None] | None = None
 
 
 def program_remaining(entry):
@@ -240,8 +271,7 @@ class ProgramRunner:
         if program_remaining(self._active_entry(identifier)) < timeout_s + ACTION_RESERVE_S:
             raise ValueError('program_time_insufficient_for_action')
 
-    @staticmethod
-    def _action_timeout(entry, tool, arguments):
+    def _action_timeout(self, entry, tool, arguments):
         from ...robot.motion.arx_actions import DEFAULT_ACTION_TIMEOUT_S, DEFAULT_WAIT_TIMEOUT_S
         if 'timeout_s' in arguments:
             entry['_explicit_timeout'] = arguments['timeout_s']
@@ -253,6 +283,10 @@ class ProgramRunner:
             default = DEFAULT_WAIT_TIMEOUT_S
         else:
             return arguments
+        if self.services.default_timeout is not None:
+            declared = self.services.default_timeout(tool)
+            if type(declared) in (int, float) and declared > 0:
+                default = declared
         # Leave dispatch headroom; expensive planning can still fail final admission.
         margin = 6.0 if program_remaining(entry) >= 20.0 else 1.0
         available = program_remaining(entry) - ACTION_RESERVE_S - margin
@@ -306,7 +340,9 @@ class ProgramRunner:
             job.update(changes)
             job.update(calls=entry['calls'], model_wait_s=entry['model_wait_s'],
                        review_wait_s=entry['review_wait_s'],
-                       action_summary=trusted_summary(self.store, entry['action_evidence']),
+                       action_summary=trusted_summary(self.store, entry['action_evidence'], task_success_note=not (
+                           self.services.withhold_evaluator_fields is not None
+                           and self.services.withhold_evaluator_fields())),
                        visual_feedback=deepcopy(entry.get('visual_feedback', [])),
                        final_observation_id=entry.get('final_observation_id'))
             job['action_summary']['review_rejections'] = sum(
@@ -574,6 +610,12 @@ class ProgramRunner:
                             reject_recorded_action_privileged(record, self.store, profile)
                     else:
                         reject_privileged(payload, profile)
+                    if self.services.evaluator_check is not None:
+                        # A stored tool reply's own "success" is the call status of Harness.handle_tool, not an
+                        # evaluator field; everything else in it is checked.
+                        checked = ({key: item for key, item in payload.items() if key != 'success'}
+                                   if kind in TOOL_REPLY_ARTIFACTS and isinstance(payload, dict) else payload)
+                        self.services.evaluator_check(checked, 'program_artifact:' + kind)
                     # Artifact kind is producer-owned; unknown JSON keeps its business fields.
                     projection = {'unified_action_result': 'action_result',
                         'program_action_evidence': 'program_action_evidence',
@@ -811,7 +853,7 @@ class ProgramRunner:
         limits = {'RLIMIT_FSIZE':8*1024*1024,'RLIMIT_AS':1024*1024*1024}
         spec = self.store.root/'private'/('isolation-'+identifier+'.json')
         spec.parent.mkdir(exist_ok=True)
-        spec.write_text(canonical({'sandbox_enabled':self.services.sandbox_enabled,'read_paths':read_paths,'write_paths':[str(workspace),'/dev/null','/dev/urandom'],'tcp_ports':[],'deny_socket_creation':True,'bounded_program':True,'limits':limits,'env':env}))
+        spec.write_text(canonical(isolation_policy(self.services.sandbox_enabled, read_paths, workspace, limits, env)))
         spec.chmod(0o600)
         output, errors = self.logs/(identifier+'.stdout'), self.logs/(identifier+'.stderr')
         process = None

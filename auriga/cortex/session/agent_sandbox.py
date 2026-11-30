@@ -129,6 +129,8 @@ _SUPERVISOR_INBOUND = (_SUPERVISOR_PRELUDE + _SUPERVISOR_RELAYS + _SUPERVISOR_IN
 
 # ``runtime/agent.isolation`` (and ``runtime/codex.isolation``) of a sandboxed run; resume across modes is refused.
 ACTOR_ISOLATION = "bubblewrap_namespaces_package_egress_v1"
+# The same namespaces without the PyPI index proxy (``features.sandbox_package_egress=false``).
+ACTOR_ISOLATION_NO_PACKAGE_EGRESS = "bubblewrap_namespaces_no_package_egress_v1"
 # In-namespace directory of the inbound Unix sockets (host side: ``<ipc>/inbound``).
 INBOUND_SOCKET_DIR = "/run/auriga-inbound"
 # Variables the sandbox itself owns; a backend ``env`` entry with one of these names is refused.
@@ -139,6 +141,15 @@ RESERVED_ENVIRONMENT = frozenset({
 _SUPERVISOR_CONTROL = frozenset({"AURIGA_RELAY_PORTS", "AURIGA_INBOUND_PORTS", "AURIGA_PACKAGE_PROXY_PORT",
                                  "AURIGA_OWNER_SOCKET"})
 _ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
+
+
+def actor_isolation(features):
+    """``runtime/agent.isolation`` of a run with these ``features`` (a ``FeaturesConfig``): ``"disabled"`` without
+    ``sandbox_enabled``, else ``ACTOR_ISOLATION`` or, with ``sandbox_package_egress=false``,
+    ``ACTOR_ISOLATION_NO_PACKAGE_EGRESS``."""
+    if not features.sandbox_enabled:
+        return "disabled"
+    return ACTOR_ISOLATION if features.sandbox_package_egress else ACTOR_ISOLATION_NO_PACKAGE_EGRESS
 
 
 class _UnixForwarder:
@@ -360,16 +371,25 @@ class AgentSandbox:
                     Default: none.
     packages:       True (default): PyPI index proxy at ``127.0.0.1:<package_proxy_port>`` (18888, or the next port
                     not in ``ports``/``inbound_ports``), pip bootstrap and ``PIP_*`` variables for installs into
-                    ``<actor_dir>/.packages``, and the host ``rg`` (if on PATH) at ``/opt/auriga-bin/rg``.
+                    ``<actor_dir>/.packages``, and (unless ``ripgrep`` says otherwise) the host ``rg`` (if on PATH)
+                    at ``/opt/auriga-bin/rg``.
     read_paths:     ``[(host_path, sandbox_path)]`` read-only files or directories, mounted after ``state_dirs``
                     (so a read-only path may cover part of a state directory). Default: none.
+    ripgrep:        True: the host ``rg`` (if on PATH) at ``/opt/auriga-bin/rg``; False: none. Default (None): the
+                    ``packages`` value, so ``packages=False`` alone keeps its historical toolset.
+    bwrap:          absolute path of the bubblewrap executable (``features.sandbox_bwrap``). Default (None): ``bwrap``
+                    from PATH, then os.defpath. ``prepare()`` refuses a configured path that is not an executable
+                    regular file (``<prefix>_configured_bubblewrap_not_executable``), never falling back to PATH.
     """
     # Prefix of every error string raised by this class; CodexSandbox keeps ``codex_sandbox``.
     error_prefix = "agent_sandbox"
 
     def __init__(self, private_root, ipc, actor_dir, *, state_dirs=(), executables=(), env=None, ports=(),
-                 inbound_ports=(), packages=True, read_paths=()):
+                 inbound_ports=(), packages=True, read_paths=(), ripgrep=None, bwrap=None):
         error = self.error_prefix
+        if bwrap is not None and not Path(bwrap).is_absolute():
+            raise ValueError(error + "_bubblewrap_path_must_be_absolute")
+        self.bwrap = Path(bwrap) if bwrap is not None else None
         self.private_root = Path(private_root).absolute()
         self.ipc = Path(ipc).absolute()
         self.actor_dir = Path(actor_dir).absolute()
@@ -390,7 +410,7 @@ class AgentSandbox:
         if self.package_proxy_port in taken:
             raise ValueError(error + "_no_package_proxy_port_available")
         self.packages = bool(packages)
-        rg_path = shutil.which("rg") if self.packages else None
+        rg_path = shutil.which("rg") if (self.packages if ripgrep is None else ripgrep) else None
         self.rg_executable = Path(rg_path).resolve(strict=True) if rg_path else None
         if self.rg_executable and not self.rg_executable.is_file():
             raise ValueError(error + "_ripgrep_must_be_regular_file")
@@ -440,6 +460,21 @@ class AgentSandbox:
             if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
                 return str(Path(candidate).absolute())
         return None
+
+    @classmethod
+    def bubblewrap_executable(cls, configured=None):
+        """The bubblewrap executable a sandbox runs: ``configured`` (``features.sandbox_bwrap``) when set, which must
+        be an executable regular file, else ``bwrap`` from PATH, then os.defpath. Raises ``RuntimeError``
+        (``<prefix>_configured_bubblewrap_not_executable`` / ``<prefix>_bubblewrap_not_found_on_path_or_os_defpath``)."""
+        if configured is not None:
+            path = Path(configured)
+            if not path.is_absolute() or not path.is_file() or not os.access(path, os.X_OK):
+                raise RuntimeError(cls.error_prefix + "_configured_bubblewrap_not_executable")
+            return str(path)
+        found = cls._find_host_tool("bwrap")
+        if not found:
+            raise RuntimeError(cls.error_prefix + "_bubblewrap_not_found_on_path_or_os_defpath")
+        return found
 
     @classmethod
     def _find_python_runtime(cls):
@@ -511,8 +546,7 @@ class AgentSandbox:
     def prepare(self):
         error = self.error_prefix
         if self.prepared: raise ValueError(error + "_already_prepared")
-        bwrap = self._find_host_tool("bwrap")
-        if not bwrap: raise RuntimeError(error + "_bubblewrap_not_found_on_path_or_os_defpath")
+        bwrap = self.bubblewrap_executable(self.bwrap)
         env_runtime = shutil.which("env", path=os.defpath)
         if not env_runtime or not Path(env_runtime).is_file() or not os.access(env_runtime, os.X_OK):
             raise RuntimeError(error + "_system_env_not_found_on_os_defpath")

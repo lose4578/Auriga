@@ -297,6 +297,17 @@ print(json.dumps({'retained':retained,'result':result}))
         summary['recent_actions'][0]['failure_feedback']['reason'] = 'modified'
         self.assertEqual(evidence[0]['failure_feedback']['reason'], 'unique early cause')
 
+    def test_a_compliant_run_summary_carries_no_task_success_marker(self):
+        from auriga.runtime.programs.program_review import trusted_summary
+        evidence = [dict(call_id='one', status='completed', executed_native_steps=3)]
+        marked = trusted_summary(self.store, evidence)
+        self.assertEqual(marked['task_success'], 'not_assessed')
+        self.assertEqual(list(marked).index('task_success'), list(marked).index('recent_actions') + 1)
+        withheld = trusted_summary(self.store, evidence, task_success_note=False)
+        self.assertNotIn('task_success', withheld)
+        self.assertEqual({key: value for key, value in marked.items() if key != 'task_success'}, withheld)
+        self.assertIn('task success', withheld['semantics'])               # the prose still says what it is not
+
     @require(program_isolation, "bounded actor programs run under the Landlock + seccomp program sandbox")
     def test_typed_client_stops_repetition_on_partial_receipt_without_parsing_display(self):
         original = self.harness.dispatch

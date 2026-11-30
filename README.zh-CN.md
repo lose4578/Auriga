@@ -20,7 +20,7 @@
 
 ---
 
-**Auriga** 是面向具身机器人操作的智能体执行框架（agent harness）。模型在持续的智能体会话中——Codex（默认）、Claude Code 或 OpenCode——查看相机图像和机器人状态、制定计划、调用工具、编写并审批小程序、控制机器人；Harness 负责执行边界、运行状态和证据记录。当前默认运行环境是 [RoboDojo](https://robodojo-benchmark.com/) 仿真基准与双臂 **ARX X5**。
+**Auriga** 是面向具身机器人操作的智能体执行框架（agent harness）。模型在持续的智能体会话中——Codex（默认）、Claude Code 或 OpenCode——查看相机图像和机器人状态、制定计划、调用工具、编写并审批小程序、控制机器人；Harness 负责执行边界、运行状态和证据记录。当前默认运行环境是 [RoboDojo](https://robodojo-benchmark.com/) 仿真基准与双臂 **ARX X5**。另有两个基准拥有各自的后端：**RoboCasa365** 厨房任务（Target50，PandaOmron 移动机械臂，运行在 Auriga 自管的 MuJoCo worker 中）与基于 GenieSim CoRobot 协议的 **RoboColiseum 2.0 Season II**（G2、G1、ARX、Agilex 与 Wuji 等本体，支持本地运行与托管榜单任务）。
 
 不同于为特定任务编写固定脚本或直接交给开环策略，Auriga 的核心思路是**由模型主导决策，由 Harness 提供与具体任务无关的闭环感知与执行边界**：
 - **先推演再执行**：模型通过标定多视角几何与三维点云定位目标，在仿真暂停状态下预览双臂多阶段候选轨迹，确认无误后再真正驱动机械臂。
@@ -44,9 +44,13 @@
 3. `robot_action(action="execute", plan_id=...)` 按 `plan_id` 经 [`Harness.execute`](auriga/runtime/harness.py) 执行同一缓存计划，并实时监控到位容差与夹爪门禁。
 4. RoboDojo 中模型思考期间物理世界保持暂停，仅通过动作或显式 `robot_wait` 推进时间。任务分数来自原生 evaluator，不采信模型自报。
 
+**后端。** `backend.environment` 选择运行环境：`robodojo`（默认；Isaac Sim、双臂 ARX X5）、`robocasa`（RoboCasa365 厨房；仅在 `robot_action` 执行期间推进，回合在原生成功判定或官方逐任务 horizon 处结束）或 `robocoliseum`（官方 GenieSim CoRobot 策略端点；仿真器、任务推进与评分均由 GenieSim 负责）。各后端的差异以事实的形式声明在后端类上，Workbench、Harness、智能体会话、队列与评分通过 [`robot/backends/factory.py`](auriga/robot/backends/factory.py) 读取。所有物理动作仍经过 `Harness.execute`。
+
 ---
 
 ## 基准结果
+
+### RoboDojo
 
 在 [RoboDojo](https://robodojo-benchmark.com/) 42 个任务上的五个能力维度平均得分（Score, 0–100）与总成功率（SR）对比：
 
@@ -58,6 +62,30 @@
 | HexaShell-Preview | Agent | 53.2 / 46.9% | 39.2 | 41.3 | 42.9 | 84.5 | 58.0 |
 | PyRUA-Lean | Agent | 55.3 / 50.4% | 48.3 | 44.8 | 54.3 | 68.4 | 60.6 |
 | **Auriga (Ours)** | **Agent** | **64.0 / 57.7%** | **52.9** | 46.3 | 62.1 | **93.4** | **65.4** |
+
+### RoboCasa365 Target50
+
+[`robocasa365-target50-dev`](benchmarks/robocasa365-target50-dev/README.md) 的开发面板 `partition-t340`（`target` split；18 个 atomic 任务 × seed 1–10，32 个 composite 任务 × seed 1–5），RoboCasa365 v2 移植版提交 `5fd7cdd`，开发条件 [`configs/robocasa-dev.json`](configs/robocasa-dev.json)：强制官方逐任务 horizon H，回合中不提供特权成功信号（合规档 `policy_observations_v2`），模型 `gpt-6.2-astra`（推理档位 `high`，每回合 100 次模型完成），每个 cell 取首次启动结果。
+
+| 成功 cell | 任务加权（18/16/16） | Atomic | Composite-Seen | Composite-Unseen |
+| :---: | :---: | :---: | :---: | :---: |
+| 220 / 340 | **62.0%** | 72.2% | 53.8% | 58.8% |
+
+这是开发测量，不是官方榜单结果：官方协议（`pretrain` split、seed 7、每任务 50 个顺序 trial）对应 [`robocasa365-target50-official`](benchmarks/robocasa365-target50-official/README.md) 任务组，此处未报告其完整运行。技术报告中的 73.2%（早先 2,500 个回合上的 71.8%）来自冻结的 v1 包（私有仓库 `StellarEdge-AI/Auriga-Robocasa`，`e3313d6`），使用 RPent/PyRUA-Lean 任务反馈接口且没有步数 horizon。两者协议不同，数字不可直接比较。详见 [RoboCasa365 后端](docs/development/robocasa.md#results)。
+
+### RoboColiseum 2.0 Season II
+
+首次榜单提交（平台任务 `f3ec77e1`）以 [托管模式](docs/development/robocoliseum-hosted.md) 运行，使用 Season II 提交配置（[`configs/robocoliseum-submission-s2.json`](configs/robocoliseum-submission-s2.json) 及其按机器人的 profile）。赛季分 **0.3025**，为四个榜单的平均。本地一列是离线估计：150 个本地回合（`p4cmp`），模型 `gpt-6.2-astra`，GenieSim v37，并非榜单分数。
+
+| 榜单 | 榜单分（首次提交） | 本地离线估计 |
+| :--- | :---: | :---: |
+| Precision Manipulation（finemanip） | 0.6025 | 0.690 |
+| Cross-Embodiment Transfer（crsemb） | 0.3698 | 0.458 |
+| Whole-Body Coordination（wbc） | 0.057 | 0.222 |
+| Dexterous Manipulation（dexmanip） | 0.1809 | 0.239 |
+| **赛季（各榜平均）** | **0.3025** | – |
+
+第二次提交仍在评测中，尚无最终分数。它加入了 WBC 底盘控制修复：wbc 请求现在默认路由到带底盘控制的 profile（[Embodiment routing](docs/development/robocoliseum-hosted.md#embodiment-routing)）。详见 [RoboColiseum Integration](docs/development/robocoliseum.md#results-season-ii)。
 
 ---
 
@@ -92,6 +120,8 @@
 - **Conda / Mamba**：[Miniforge](https://github.com/conda-forge/miniforge)（`mamba`）。项目统一使用名为 `Auriga` 的 conda 环境（Python 3.12，见 [`environment.yml`](environment.yml)），不要创建 `.venv`。
 - **Node.js**：Node.js 22 和 `npm`（用于构建前端网页）。
 - **RoboDojo**：按 [RoboDojo 环境配置](docs/development/robodojo-setup.md) 固定版本并打好补丁的 RoboDojo、Isaac Sim、IsaacLab 与任务资产（使用其独立解释器）。
+- **可选 RoboCasa365**：带 RoboCasa 1.0.1 的 RPent checkout 及其独立的 Python 3.10 解释器（官方顺序协议需要 MuJoCo 3.3.1 官方栈），以及供 `object_table` 使用的 SAM 3.1 文本分割服务；见 [RoboCasa365 后端](docs/development/robocasa.md)。
+- **可选 RoboColiseum**：GenieSim checkout 及其原生 runner 与资产（使用其独立 Isaac 解释器），来自同一 GenieSim 源码的 G2 `ik_solver` wheel 与 `IK-SDK`，以及用于物体测量的 SAM 3.1 服务；托管任务还需要 `pip install -e '.[hosted]'` 和一个 robocoliseum.ai 任务。见 [RoboColiseum Integration](docs/development/robocoliseum.md) 与 [Hosted Mode](docs/development/robocoliseum-hosted.md)。
 - **Codex 配置**：默认 `~/.codex`，配置支持 Responses 协议的模型供应商凭据。默认模型为 `gpt-6.1-sol`（推理档位 `high`），SDK/CLI 版本固定在 `requirements.lock.txt`。
 - **可选 VGGT 感知服务**：[VGGT 感知服务](services/vggt_height/README.md)（默认访问 `http://127.0.0.1:8331`）提供三维对象表、点云与高度估计。服务未启动时相应附加结果标为不可用，运行继续；无需使用时可设 `"external_perception": false`。
 
@@ -205,6 +235,10 @@ mamba run -n Auriga python -m auriga.apps.replay.hd_replay --source-run runs/my-
 批量评测使用 manifest 和队列（`python -m auriga.apps.evaluation.queue`）；[`benchmarks/`](benchmarks) 中的固定任务组可生成 manifest：
 - [`gpt-as-policy-10`](benchmarks/gpt-as-policy-10/README.md)：10 个任务 × 5 个场景（50 个 case）。
 - [`robodojo-42-15`](benchmarks/robodojo-42-15/README.md)：官方 42 个任务 × 15 个场景（630 个 case）。
+- [`robocasa365-target50-dev`](benchmarks/robocasa365-target50-dev/README.md)：RoboCasa365 Target50 开发集，50 个任务 × `target` split 上的 seed 1–50（2,500 个 case；另有 340、150、55、50、33 个 case 的分区）。需要 RoboCasa 后端配置（见 [RoboCasa365 后端](docs/development/robocasa.md)），不是官方榜单协议。
+- [`robocasa365-target50-official`](benchmarks/robocasa365-target50-official/README.md)：官方 RoboCasa365 顺序协议，50 个 Target50 任务 × `pretrain` split 上 seed 7 的 50 个 trial（2,500 个 trial，每个任务一条队列链），使用 [`configs/robocasa-official.json`](configs/robocasa-official.json)；其报告只在协议完整时写出榜单 JSON。
+- [`robocasa365-target50-sequential-dev`](benchmarks/robocasa365-target50-sequential-dev/README.md)：该协议的开发 cell，50 个任务 × `target` split 上 seed 11 的 trial 0–2（150 个 trial）；从不作为榜单结果。
+- [`robocoliseum`](benchmarks/robocoliseum/README.md)：本地 runner 使用的 RoboColiseum 协议，包括 Auriga、PyRUA-Lean 与 Agent2Act 的 8 个 case 对比（[对比指南](docs/development/robocoliseum-comparison.md)），以及覆盖四个官方 g2op 赛道全部回合、分 A–F 嵌套层级的 [`staged-v1`](benchmarks/robocoliseum/staged-v1/README.md)。榜单任务改用[托管模式](docs/development/robocoliseum-hosted.md)运行。
 
 会话恢复、交互控制、批量运行、报告与审计见 [Running Guide](docs/development/running.md)。
 
@@ -214,7 +248,7 @@ mamba run -n Auriga python -m auriga.apps.replay.hd_replay --source-run runs/my-
 
 生成的代码默认以启动用户的身份运行（`features.sandbox_enabled=false`）：原生智能体命令、子代理和 `program_run` 可访问当前用户有权访问的文件和网络，由 Harness 的应用层边界负责隔离（观察过滤、动作准入、程序审核）。
 
-在具备 `bubblewrap`、Landlock ABI ≥ 4 和 `libseccomp` 的 Linux 主机上，可通过 `{"version": 1, "features": {"sandbox_enabled": true}}` 开启 OS 级沙箱；隔离条件不满足时启动直接失败，不会静默降级。详见 [Code Execution Sandbox](docs/development/configuration.md#code-execution-sandbox)。请将凭据保存在 `~/.codex`，不要提交到仓库。
+在具备 `bubblewrap` ≥ 0.8、非特权用户命名空间、Landlock ABI ≥ 1 和 `libseccomp` 的 Linux 主机上，可通过 `{"version": 1, "features": {"sandbox_enabled": true}}` 开启 OS 级沙箱；隔离条件不满足时启动直接失败，不会静默降级。详见 [Code Execution Sandbox](docs/development/configuration.md#code-execution-sandbox)。请将凭据保存在 `~/.codex`，不要提交到仓库。
 
 ---
 
@@ -223,23 +257,26 @@ mamba run -n Auriga python -m auriga.apps.replay.hd_replay --source-run runs/my-
 ```text
 auriga/        Python 包，六层结构；模块级 import 只指向下层
   core/          协议契约、配置、信息边界、存储、模型侧展示
-  robot/         机器人模型与标定、动作契约与运动规划算法、RoboDojo 后端
+  robot/         机器人模型与标定、动作契约与运动规划算法、RoboDojo、RoboCasa 与 RoboColiseum 后端
   perception/    图像测量、叠加图、可选外部感知、RGB-D、场景存储
   cortex/        智能体会话后端（Codex / Claude Code / OpenCode）与沙箱、actor 启动上下文、回合监督
   runtime/       Harness、robot_action 编排、工具注册与插件、程序、策略桥接
-  apps/          网关/工作台、实验库、评测队列、高清重放、参考基线
+  apps/          网关/工作台、实验库、评测队列、高清重放与 RoboCasa、G2 工具回放、
+                 RoboColiseum runner 与托管模式、参考基线
 web/           工作台与实验库前端（构建后打入包内）
 configs/       默认配置、完整示例、图像设置、预设与价格卡
 benchmarks/    固定 benchmark 任务组（case 与分组）
-scripts/       打包、任务组生成器、兼容入口与开发探针
+scripts/       打包、任务组生成器、兼容入口与开发探针、RoboCasa/RoboColiseum 工具
 services/      可选 VGGT 三维感知服务
 contracts/     测试使用的协议夹具
 tests/         CPU 契约与回归测试
-third_party/   带许可证的第三方固定资料（Codex 模型目录、RoboProbe）
+deploy/        RoboColiseum 托管模式的容器部署
+patches/       在本仓库之外应用的仿真器补丁（GenieSim 推理暂停）
+third_party/   带许可证的第三方固定资料（Codex 模型目录、RoboProbe、RoboColiseum IK 目标配置）
 docs/          英文开发指南、设计文档与感知说明
 ```
 
-**代码导读**：[`auriga/apps/gateway/cli.py`](auriga/apps/gateway/cli.py) 构建 [`Workbench`](auriga/apps/gateway/workbench.py)，并启动所配置的智能体会话（由 `agent.backend` 决定；[`auriga/cortex/agents/factory.py`](auriga/cortex/agents/factory.py) 据此选择 [`auriga/cortex/session/codex.py`](auriga/cortex/session/codex.py) 中的 `CodexSession`、`ClaudeCodeSession` 或 `OpenCodeSession`）以及 [`Harness`](auriga/runtime/harness.py)。工具在 [`auriga/runtime/tools/definitions.py`](auriga/runtime/tools/definitions.py) 声明、由 [`auriga/runtime/tools/builtins.py`](auriga/runtime/tools/builtins.py) 装配；`robot_action` 位于 [`auriga/runtime/actions/unified_actions.py`](auriga/runtime/actions/unified_actions.py)。物理执行从 [`Harness.execute`](auriga/runtime/harness.py) 经 [`auriga/robot/backends/robodojo/robot_process.py`](auriga/robot/backends/robodojo/robot_process.py) 发往在 RoboDojo 解释器中运行的 [`auriga/robot/backends/robodojo/robot_worker.py`](auriga/robot/backends/robodojo/robot_worker.py)。各后端如何适配同一契约，见 [Agent Backends 指南](docs/development/agent-backends.md)。
+**代码导读**：[`auriga/apps/gateway/cli.py`](auriga/apps/gateway/cli.py) 构建 [`Workbench`](auriga/apps/gateway/workbench.py)，并启动所配置的智能体会话（由 `agent.backend` 决定；[`auriga/cortex/agents/factory.py`](auriga/cortex/agents/factory.py) 据此选择 [`auriga/cortex/session/codex.py`](auriga/cortex/session/codex.py) 中的 `CodexSession`、`ClaudeCodeSession` 或 `OpenCodeSession`）以及 [`Harness`](auriga/runtime/harness.py)。工具在 [`auriga/runtime/tools/definitions.py`](auriga/runtime/tools/definitions.py) 声明、由 [`auriga/runtime/tools/builtins.py`](auriga/runtime/tools/builtins.py) 装配；`robot_action` 位于 [`auriga/runtime/actions/unified_actions.py`](auriga/runtime/actions/unified_actions.py)。物理执行从 [`Harness.execute`](auriga/runtime/harness.py) 经 [`auriga/robot/backends/robodojo/robot_process.py`](auriga/robot/backends/robodojo/robot_process.py) 发往在 RoboDojo 解释器中运行的 [`auriga/robot/backends/robodojo/robot_worker.py`](auriga/robot/backends/robodojo/robot_worker.py)；RoboCasa365 厨房使用同一进程管理器与 [`auriga/robot/backends/robocasa/worker.py`](auriga/robot/backends/robocasa/worker.py)（[RoboCasa365 后端](docs/development/robocasa.md)）。RoboColiseum 的 [`RobotBackend`](auriga/robot/backends/robocoliseum/backend.py) 应答其不拥有的 GenieSim runner 发来的官方 CoRobot 请求（[RoboColiseum Integration](docs/development/robocoliseum.md)）。各智能体后端如何适配同一契约，见 [Agent Backends 指南](docs/development/agent-backends.md)。
 
 ---
 
@@ -247,14 +284,14 @@ docs/          英文开发指南、设计文档与感知说明
 
 | 你想要…… | 阅读 |
 | :--- | :--- |
-| 运行任务和 benchmark | [Running Guide](docs/development/running.md)、[Configuration](docs/development/configuration.md)、[RoboDojo Setup](docs/development/robodojo-setup.md) |
+| 运行任务和 benchmark | [Running Guide](docs/development/running.md)、[Configuration](docs/development/configuration.md)、[RoboDojo Setup](docs/development/robodojo-setup.md)、[RoboCasa365 Backend](docs/development/robocasa.md)、[RoboColiseum Integration](docs/development/robocoliseum.md)、[RoboColiseum Hosted Mode](docs/development/robocoliseum-hosted.md) |
 | 理解一次调用怎样完成 | [Implementation Architecture](docs/development/architecture.md)、[Shared Protocol](docs/design/shared-protocol.md) |
 | 新增或修改工具 | [Tool Contracts & Plugins](docs/development/tool-plugins.md)、[Extension Guide](docs/development/extensions.md) |
 | 接入新机械臂或环境 | [Robot & Environment Integration](docs/development/robot-environment-integration.md)、[Backend Boundaries](docs/development/robot-backend-boundaries.md) |
 | 了解模型能看到什么 | [Actor Information Boundary](docs/development/actor-information-boundary.md) |
 | 了解三维感知 | [obs3d](docs/obs3d.md)、[object_table](docs/object_table.md)、[scene3d](docs/scene3d.md)、[vggt_height](docs/vggt_height.md) |
 | 开发网页 | [web/README.md](web/README.md) |
-| 检索和回放实验 | [Experiment Library](docs/development/experiment-library.md)、[HD Replay](docs/development/hd-replay.md) |
+| 检索和回放实验 | [Experiment Library](docs/development/experiment-library.md)、[HD Replay](docs/development/hd-replay.md)、[RoboCasa Tool Replay](docs/development/robocasa-tool-replay.md)、[G2 Replay](docs/development/g2-tool-replay.md) |
 | 参与贡献 | [AGENTS.md](AGENTS.md)、[Validation Guide](docs/development/validation.md)、[CONTRIBUTING.md](CONTRIBUTING.md) |
 
 完整索引见 [docs/README.md](docs/README.md)。
@@ -263,7 +300,7 @@ docs/          英文开发指南、设计文档与感知说明
 
 ## 许可证与第三方资料
 
-Auriga 以 [MIT 许可证](LICENSE) 发布。[`third_party/`](third_party) 保留随仓库分发的第三方资料的上游许可证和来源（Codex 模型目录与 RoboProbe 参考代码，均为 Apache-2.0）。RoboDojo、Isaac Sim、IsaacLab、cuRobo 和模型权重不随本仓库分发。
+Auriga 以 [MIT 许可证](LICENSE) 发布。[`third_party/`](third_party) 保留随仓库分发的第三方资料的上游许可证和来源（Codex 模型目录、RoboProbe 参考代码与来自 PyRUA-Lean 的 RoboColiseum G2 IK 目标配置，均为 Apache-2.0）。RoboDojo、Isaac Sim、IsaacLab、cuRobo、RoboCasa、GenieSim 及其资产和模型权重不随本仓库分发。
 
 ---
 

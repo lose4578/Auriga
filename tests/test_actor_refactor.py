@@ -149,3 +149,35 @@ class ActorRefactorTests(unittest.TestCase):
         caps = dict(version="owner-build", max_waypoints=8, motion_preview={"available": True})
         self.assertEqual(project_metadata(caps, "capabilities"),
                          dict(max_waypoints=8, motion_preview={"available": True}))
+
+
+class SandboxInstructionTextTests(unittest.TestCase):
+    """The sandbox paragraph of the Harness instructions states what the run provides; defaults keep the old text."""
+    STAGED = "/run-root/private/actor-source"
+
+    def test_defaults_keep_the_historical_text(self):
+        from auriga.cortex.context.actor_instructions import SANDBOX_INSTRUCTIONS
+        sandboxed = instructions("C", "H")
+        self.assertIn(SANDBOX_INSTRUCTIONS, sandboxed)
+        self.assertEqual(instructions("C", "H", harness_source=True, package_install=True), sandboxed)
+        self.assertIn("Use native shell and file tools for computation, files and memory in your working directory.\n"
+                      f"Read the public Harness implementation under {self.STAGED}.\n"
+                      "Code runs without OS sandbox isolation. Web search is disabled.\n",
+                      instructions("C", "H", source_root=self.STAGED))
+
+    def test_withheld_source_and_no_package_egress(self):
+        sandboxed = instructions("C", "H", harness_source=False, package_install=False)
+        self.assertIn("Use native shell and file tools for computation, files and memory inside your sandbox.\n"
+                      "Package installation is unavailable: the shell's python3 has only its standard library;\n"
+                      "program_run programs can import numpy, scipy, PIL and cv2. Working files stay in your sandbox. "
+                      "Web search and general network access are unavailable.\n", sandboxed)
+        for absent in ("/harness", "Harness implementation", "python3 -m pip"):
+            self.assertNotIn(absent, sandboxed)
+        # Each switch changes only its own sentence.
+        source_only = instructions("C", "H", harness_source=False)
+        self.assertNotIn("/harness", source_only)
+        self.assertIn("Install Python packages with python3 -m pip;", source_only)
+        self.assertIn("under /harness. Package installation is unavailable:", instructions("C", "H", package_install=False))
+        staged = instructions("C", "H", source_root=self.STAGED, harness_source=False)
+        self.assertIn("in your working directory.\nCode runs without OS sandbox isolation.", staged)
+        self.assertNotIn(self.STAGED, staged)

@@ -12,7 +12,7 @@ from .experiments import RUN_TIME_FIELDS, excluded_path, read_json, utc_timestam
 
 
 CASE_FIELDS = ("case_id", "task", "variant", "eval_seed", "layout_id", "reset_seed", "max_control_steps", "control_dt_s")
-SUMMARY_FIELDS = ("task_success", "normalized_score", "valid_episode", "scored_episode", "score_status", "primary_outcome", "termination_reason", "cleanup_status")
+SUMMARY_FIELDS = ("task_success", "normalized_score", "valid_episode", "scored_episode", "score_status", "primary_outcome", "termination_reason", "cleanup_status", "validation_status", "execution_role", "control_model_calls")
 CONDITION_FIELDS = ("observation_profile", "default_task_notes", "visual_review_model", "pi05", "task_notes", "preloaded_notes", "native_memories", "cross_episode_memory", "extra_models", "extra_demonstrations", "official_task_rules", "sandbox_enabled", "agent_backend", "evidence_client", "native_effort")
 PRUNED = {"private", "source", "sources", "source-snapshot", "runs", "cases", "queue", "callbacks", "logs", "blobs", "artifacts", "episode-memory", "case-memories", "operation-memory", "__pycache__", "analysis", "regression-analysis", "reports", "db-snapshot"}
 
@@ -28,6 +28,17 @@ def _object(value):
 def _scalars(value, fields):
     return {key: value[key] for key in fields if key in value and (value[key] is None or type(value[key]) in (str, bool, int)
             or type(value[key]) is float and math.isfinite(value[key]))}
+
+
+def _forwarded_model(name, aliases):
+    """The model a relay with ``request_model_aliases`` forwards for ``name`` ("from=to" entries)."""
+    if not isinstance(name, str) or not isinstance(aliases, list):
+        return name
+    for entry in aliases:
+        source, separator, target = entry.partition("=") if isinstance(entry, str) else ("", "", "")
+        if separator and source == name and target:
+            return target
+    return name
 
 
 def _integer(value):
@@ -56,9 +67,15 @@ def _identity(value):
     result["eval_seed"] = _integer(value.get("eval_seed", value.get("seed")))
     for key in ("layout_id", "reset_seed"):
         result[key] = _integer(value.get(key))
+    # A sequential trial protocol's trials share task, variant, seed and layout: the trial index is part of the scene
+    # identity (absent elsewhere, so other case keys are unchanged).
+    trial = _integer(value.get("trial_index"))
+    if trial is not None:
+        result["trial_index"] = trial
     complete = (isinstance(result["task"], str) and isinstance(result["variant"], str)
                 and type(result["eval_seed"]) is int and type(result["layout_id"]) is int)
-    result["case_key"] = canonical([result[key] for key in ("task", "variant", "eval_seed", "layout_id")]) if complete else None
+    key = [result[name] for name in ("task", "variant", "eval_seed", "layout_id")] + ([trial] if trial is not None else [])
+    result["case_key"] = canonical(key) if complete else None
     return result
 
 
@@ -169,7 +186,8 @@ class ExperimentGroups:
             runtime_task = identity["task"] + ("_random" if identity["variant"] == "random" else "") if identity["case_key"] else None
             return (identity["case_key"] is not None and case.get("task") in (identity["task"], runtime_task)
                     and case.get("variant") in (None, identity["variant"])
-                    and runtime["eval_seed"] == identity["eval_seed"] and runtime["layout_id"] == identity["layout_id"])
+                    and runtime["eval_seed"] == identity["eval_seed"] and runtime["layout_id"] == identity["layout_id"]
+                    and runtime.get("trial_index") == identity.get("trial_index"))
 
         candidates = [row for row in protocol if row.get("case_id") and (row.get("case_id") == case_id or row.get("case_id") in tags)] if isinstance(tags, list) else []
         if not candidates:
@@ -243,9 +261,11 @@ class ExperimentGroups:
                     entry = by_path.get(run_path)
                     if entry:
                         catalog.get(entry["item"]["id"])
-                        archived = self._read(run_path / "manifest.json", fields=("task", "seed", "layout_id"))
+                        archived = self._read(run_path / "manifest.json", fields=("task", "seed", "layout_id",
+                                                                                   "trial_index"))
                         if entry["item"]["task"] != case.get("task") or any(
-                                key in archived and archived[key] != case.get(key) for key in ("task", "seed", "layout_id")):
+                                key in archived and archived[key] != case.get(key)
+                                for key in ("task", "seed", "layout_id", "trial_index")):
                             row["warnings"].append("archived_case_identity_conflict")
                             continue
                         attempt = _run(entry)
@@ -274,6 +294,15 @@ class ExperimentGroups:
             conditions["agent_backend"] = _scalars(_object(config.get("agent")), ("backend",)).get("backend", "codex")
             conditions.update(_scalars(_object(config.get("features")), CONDITION_FIELDS))
             conditions.update(_scalars(model, ("native_memories",)))
+            # The model the relay forwards (model.request_model_aliases may rewrite model.name) and the episode's
+            # model budget are run conditions too, so aliased and unaliased arms, or arms with different budgets,
+            # never merge. Archives that recorded neither keep them unknown (None). An explicit null budget (no cap)
+            # is "unlimited", so an uncapped arm never merges with an archive that recorded no budget.
+            conditions["forwarded_model"] = _forwarded_model(conditions["model"], model.get("request_model_aliases"))
+            budget = model.get("max_completed_responses")
+            conditions["model_request_limit"] = (budget if type(budget) is int
+                                                 else "unlimited" if "max_completed_responses" in model and budget is None
+                                                 else None)
             information = _object(manifest.get("information_conditions"))
             conditions.update(_scalars(information, (*CONDITION_FIELDS, "model")))
             if "effort" in _scalars(information, ("effort",)):
@@ -306,6 +335,11 @@ class ExperimentGroups:
                     if conditions.get(field) not in (None, value) and field != "native_effort":
                         warnings.append(f"recorded_{field}_differs_from_configured")
                     conditions[field] = value
+            if any(row.get("trial_index") not in (None, 0) for row in rows.values()):
+                # A sequential trial protocol: trial k > 0 draws its scene from the random state its predecessors'
+                # steps left, so its case key names another scene in every group; only trial 0 and per-task rates
+                # compare across groups (paired scene deltas over these cases compare different scenes).
+                warnings.append("sequential_trials_after_trial_0_are_not_paired_scenes")
             groups.append(dict(id=group_id(relative, condition), label=f"{path.parent.name} · {condition}",
                 manifest=relative, condition=condition, benchmark_group=_scalars(manifest, ("benchmark_group",)).get("benchmark_group"),
                 method=_scalars(manifest, ("method",)).get("method"), comparison_scope=_scalars(manifest, ("comparison_scope",)).get("comparison_scope"),

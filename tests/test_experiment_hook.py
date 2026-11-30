@@ -6,6 +6,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
+
+from auriga.apps.evaluation import completion
 from support.host_capabilities import linux_proc, require
 
 spec = importlib.util.spec_from_file_location("experiment_hook", Path(__file__).parents[1] / "scripts/experiment_hook.py")
@@ -30,6 +33,13 @@ raise SystemExit(9 if Path({str(root / 'fail')!r}).exists() else 0)
 
 
 class CompletionHookTests(unittest.TestCase):
+    def setUp(self):
+        # These existing tests exercise delivery ownership. Real transport
+        # readiness is tested separately using a local Unix WebSocket server.
+        patcher=mock.patch.object(completion,'wait_transport_ready',return_value={'status':'ready'})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     @require(linux_proc, "binds processes by /proc/<pid>/stat start ticks")
     def test_pidfd_adoption_accepts_packaged_entrypoints_and_rejects_unrelated_commands(self):
         with tempfile.TemporaryDirectory() as temporary:

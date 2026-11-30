@@ -1,0 +1,121 @@
+{
+  "version": 1,
+  "robot_config": "arx.json",
+  "robot_usd": "robot/arx/robot.usda",
+  "joint_groups": {
+    "arms": [
+      "arm_l_joint1",
+      "arm_l_joint2",
+      "arm_l_joint3",
+      "arm_l_joint4",
+      "arm_l_joint5",
+      "arm_l_joint6",
+      "arm_r_joint1",
+      "arm_r_joint2",
+      "arm_r_joint3",
+      "arm_r_joint4",
+      "arm_r_joint5",
+      "arm_r_joint6"
+    ],
+    "waist": [],
+    "head": []
+  },
+  "joints": [
+    {
+      "name": "arm_l_joint1",
+      "lower_rad": -3.1415899904287032,
+      "upper_rad": 3.1415899904287032,
+      "axis": "Z",
+      "parent": "base_link",
+      "child": "arm_l_link1"
+    },
+    {
+      "name": "arm_l_joint2",
+      "lower_rad": -0.04999999642245103,
+      "upper_rad": 3.499999807828221,
+      "axis": "Y",
+      "parent": "arm_l_link1",
+      "child": "arm_l_link2"
+    },
+    {
+      "name": "arm_l_joint3",
+      "lower_rad": 0.0,
+      "upper_rad": 3.199999771036866,
+      "axis": "Y",
+      "parent": "arm_l_link2",
+      "child": "arm_l_link3"
+    },
+    {
+      "name": "arm_l_joint4",
+      "lower_rad": -1.599999885518433,
+      "upper_rad": 1.5499998350005224,
+      "axis": "Y",
+      "parent": "arm_l_link3",
+      "child": "arm_l_link4"
+    },
+    {
+      "name": "arm_l_joint5",
+      "lower_rad": -1.5699999084709084,
+      "upper_rad": 1.5699999084709084,
+      "axis": "Z",
+      "parent": "arm_l_link4",
+      "child": "arm_l_link5"
+    },
+    {
+      "name": "arm_l_joint6",
+      "lower_rad": -1.9999998901875549,
+      "upper_rad": 1.9999998901875549,
+      "axis": "X",
+      "parent": "arm_l_link5",
+      "child": "arm_l_link6"
+    },
+    {
+      "name": "arm_r_joint1",
+      "lower_rad": -3.1415899904287032,
+      "upper_rad": 3.1415899904287032,
+      "axis": "Z",
+      "parent": "base_link",
+      "child": "arm_r_link1"
+    },
+    {
+      "name": "arm_r_joint2",
+      "lower_rad": -0.04999999642245103,
+      "upper_rad": 3.499999807828221,
+      "axis": "Y",
+      "parent": "arm_r_link1",
+      "child": "arm_r_link2"
+    },
+    {
+      "name": "arm_r_joint3",
+      "lower_rad": 0.0,
+      "upper_rad": 3.199999771036866,
+      "axis": "Y",
+      "parent": "arm_r_link2",
+      "child": "arm_r_link3"
+    },
+    {
+      "name": "arm_r_joint4",
+      "lower_rad": -1.599999885518433,
+      "upper_rad": 1.5499998350005224,
+      "axis": "Y",
+      "parent": "arm_r_link3",
+      "child": "arm_r_link4"
+    },
+    {
+      "name": "arm_r_joint5",
+      "lower_rad": -1.5699999084709084,
+      "upper_rad": 1.5699999084709084,
+      "axis": "Z",
+      "parent": "arm_r_link4",
+      "child": "arm_r_link5"
+    },
+    {
+      "name": "arm_r_joint6",
+      "lower_rad": -1.9999998901875549,
+      "upper_rad": 1.9999998901875549,
+      "axis": "X",
+      "parent": "arm_r_link5",
+      "child": "arm_r_link6"
+    }
+  ]
+}

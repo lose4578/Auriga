@@ -130,7 +130,7 @@ class AgentSession:
     # Backend identifier recorded in runtime/agent, manifest and summary: "codex" | "claude_code" | "opencode".
     backend_kind = "unknown"
     capabilities = AgentCapabilities()
-    # Model-call counting semantics string of the 180-call budget (runtime/model_requests "counting"); None = unset.
+    # Counting semantics string of the episode completion budget (runtime/model_requests "counting"); None = unset.
     counting = None
     # model.effort values this backend accepts natively (subset of ModelConfig.effort choices); () = all of them.
     effort_choices = ()

@@ -46,13 +46,13 @@ class CodexSandbox(AgentSandbox):
     error_prefix = "codex_sandbox"
 
     def __init__(self, private_root, ipc, actor_dir, codex_home, executable, *, ports=(), packages=True,
-                 read_paths=()):
+                 read_paths=(), ripgrep=None, bwrap=None):
         self.codex_home = Path(codex_home).absolute()
         self.executable = Path(executable).resolve(strict=True)
         super().__init__(private_root, ipc, actor_dir, state_dirs=[(self.codex_home, self.codex_home)],
                          executables=[(self.executable, self.executable)],
                          env={"CODEX_HOME": str(self.codex_home)}, ports=ports, packages=packages,
-                         read_paths=read_paths)
+                         read_paths=read_paths, ripgrep=ripgrep, bwrap=bwrap)
         self.daemon_directory_fd = None
         self.native_socket_fd = None
 

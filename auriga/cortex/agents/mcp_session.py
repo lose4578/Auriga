@@ -20,6 +20,7 @@ Nothing written here is model-visible: transcript rows, events, identity and clo
 import threading
 import time
 
+from ...core.config import DEFAULT_MAX_COMPLETED_RESPONSES
 from ...core.contracts import new_id
 from ...core.presentation.image_reuse import IMAGE_REUSE_POLICY
 from ...core.tool_errors import error_response
@@ -36,8 +37,10 @@ __all__ = ["GENERATION_COUNTING", "MODEL_REQUEST_LIMIT", "STALE_TOOL_STATES", "T
 # Model-call counting semantics of the new backends (design §4.6): every delivered usable completion on a generation
 # route counts toward the episode budget, whatever its purpose (actor, helper, compaction, set_model probe).
 GENERATION_COUNTING = "delivered_usable_generation_completions_v1"
-# Episode budget of delivered usable model completions (same 180 as Codex; manifest model_request_limit).
-MODEL_REQUEST_LIMIT = 180
+# Default episode budget of delivered usable model completions (as for Codex; the run's budget is
+# model.max_completed_responses, recorded as manifest model_request_limit). A ledger without a recorded
+# limit was started under this budget.
+MODEL_REQUEST_LIMIT = DEFAULT_MAX_COMPLETED_RESPONSES
 # Session states in which no native session can own a tool call. ``McpToolBridge`` refuses every call made while the
 # session is not ``running`` (these and the terminal/idle states), so a registry tool only ever runs inside a host
 # turn whose id it carries; this constant names the states that can never own one.
@@ -347,13 +350,18 @@ class McpSessionMixin:
     def _relay_budget(self):
         """Budget resume rules (copied from ``CodexSession._prepare``): returns ``(used, previous_attempts,
         transport_recovery_policy)``. Raises ``resume_model_budget_semantics_changed`` when the archived
-        ``runtime/model_requests.counting`` differs and ``episode_model_request_limit_exhausted`` at 180 used calls.
-        A resumed run keeps the recovery policy it started with."""
+        ``runtime/model_requests.counting`` differs, ``resume_model_budget_limit_changed`` when its recorded ``limit``
+        (``MODEL_REQUEST_LIMIT`` when absent) differs from ``model.max_completed_responses``, and
+        ``episode_model_request_limit_exhausted`` once that many calls are used. A resumed run keeps the recovery
+        policy it started with."""
         previous = self.store.read_state("runtime", "model_requests", {}) or {}
         if previous and previous.get("counting") != self.counting:
             raise ValueError("resume_model_budget_semantics_changed: choose a fresh run")
+        limit = self.config.model.max_completed_responses
+        if previous and previous.get("limit", MODEL_REQUEST_LIMIT) != limit:
+            raise ValueError("resume_model_budget_limit_changed: choose a fresh run")
         used = previous.get("completed_calls", 0)
-        if used >= MODEL_REQUEST_LIMIT:
+        if used >= limit:
             raise ValueError("episode_model_request_limit_exhausted")
         recovery = ((previous.get("transport_recovery") or {}).get("policy") if previous
                     else self.config.model.transport_recovery.to_dict())
@@ -366,8 +374,8 @@ class McpSessionMixin:
         upstream_url: provider base URL; upstream_auth_headers: host credential headers (never seen by the agent);
         request_projection: egress scrub ``request -> request``; default_thread_id: thread attributed to requests
         without a registered thread key; image_settings: the run's ``store_image_settings`` (existing relay image
-        trim/reuse logic, unchanged). Budget = ``180 - used``; events -> ``_model_event``; budget exhaustion sets
-        ``model_limit_reached``. Sets and returns ``self.model_proxy``."""
+        trim/reuse logic, unchanged). Budget = ``model.max_completed_responses - used``; events -> ``_model_event``;
+        budget exhaustion sets ``model_limit_reached``. Sets and returns ``self.model_proxy``."""
         used, attempts, recovery = self._relay_budget()
         self._relay_used, self._relay_attempts = used, attempts
         self._attempt_usage = {}
@@ -380,13 +388,15 @@ class McpSessionMixin:
             max_inline_images=image_settings["trim_max_inline_images"]))
         proxy = ModelRequestProxy(
             upstream_url, upstream_auth_headers=upstream_auth_headers, wire=self.wire,
-            default_thread_id=default_thread_id, max_requests=MODEL_REQUEST_LIMIT - used, request_timeout_s=None,
+            default_thread_id=default_thread_id, max_requests=self.config.model.max_completed_responses - used,
+            request_timeout_s=None,
             max_retries=DEFAULT_MAX_RETRIES, on_event=self._model_event,
             on_limit=lambda _event: self.model_limit_reached.set(),
             on_context_discontinuity=self._relay_discontinuity,
             image_reuse=image_settings["reuse_exact_images"], image_trim=image_settings["trim_oversized_requests"],
             max_inline_images=image_settings["trim_max_inline_images"], transport_recovery=recovery,
             recovery_gate=self._transport_recovery_block, request_projection=request_projection,
+            http_503_provider_unavailable=self.config.model.http_503_provider_unavailable,
             metrics_path=self.private / (new_id("model-requests") + ".jsonl"))
         self.model_proxy = proxy
         proxy.start()
@@ -413,7 +423,8 @@ class McpSessionMixin:
         self.store.set_state("runtime", "model_requests", dict(
             completed_calls=self._relay_used + proxy.request_count,
             http_attempt_count=self._relay_attempts + proxy.attempt_count, counting=self.counting,
-            limit=MODEL_REQUEST_LIMIT, timeout_s=None, max_retries=DEFAULT_MAX_RETRIES, retry_policy=RETRY_POLICY,
+            limit=self.config.model.max_completed_responses, timeout_s=None, max_retries=DEFAULT_MAX_RETRIES,
+            retry_policy=RETRY_POLICY,
             transport_blocked=proxy.transport_blocked, transport_error=proxy.blocked_error,
             transport_recovery=proxy.transport_recovery_summary, served_models=dict(self._served_models),
             last_event=event))

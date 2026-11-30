@@ -195,6 +195,18 @@ class CodexNativePreferencesTest(unittest.TestCase):
         self.assertFalse(self.generated()['features']['memories'])
 
     @require(bubblewrap_namespaces, "starts the native Codex actor inside its bubblewrap namespace sandbox")
+    def test_auto_compact_limit_is_absent_by_default_and_only_adds_its_own_line(self):
+        self.session._prepare()
+        default = (self.session.codex_home / "config.toml").read_text()
+        self.assertNotIn("model_auto_compact_token_limit", self.generated())
+        self.session.config = self.session.config.with_overrides({'model': {'auto_compact_token_limit': 180000}})
+        self.session._prepare()
+        limited = (self.session.codex_home / "config.toml").read_text()
+        self.assertEqual(self.generated()["model_auto_compact_token_limit"], 180000)
+        self.assertEqual([line for line in limited.splitlines() if not line.startswith("model_auto_compact")],
+                         default.splitlines())
+
+    @require(bubblewrap_namespaces, "starts the native Codex actor inside its bubblewrap namespace sandbox")
     def test_external_model_and_effort_reach_native_config_and_turn(self):
         for model, effort in [("gpt-6.1-sol", "xhigh"), ("gpt-6-luna", "low")]:
             with self.subTest(model=model, effort=effort):

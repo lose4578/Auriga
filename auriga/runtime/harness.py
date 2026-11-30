@@ -14,6 +14,7 @@ from ..robot.model.grasp_contact import contact_target_feedback
 from .actions.home_check import HomePoseCheck
 from ..robot.motion.motion_speed import SPEED_INPUT_FIELDS, SPEED_EFFECTIVE_FIELDS
 from ..robot.motion.action_compilation import validate_backend_action
+from ..robot.backends.robodojo.robot_process import NativeEpisodeEnded
 from ..cortex.context.task_planning import TaskPlanning, decision_reminder_text
 from ..cortex.agents.base import read_agent_identity
 from ..core.action_validation import NATIVE_POLICY_ACTION_TYPES
@@ -21,6 +22,7 @@ from .policy.policy_capture import discard_policy_capture
 from ..perception.scene.store import SceneStore
 from ..robot.model.geometry import GeometryTools
 from ..core.observation_policy import LEGACY_ACTOR_PROFILE, require_actor_observation, actor_robot_state, reject_privileged, has_calibration, allows_depth
+from ..core.observation_policy import EVALUATOR_FIELDS, EVALUATOR_FIELD_ERROR, compliance_profile, evaluator_field_path
 from ..perception.depth.depth_runtime import DepthRuntime
 from ..core.storage.images import camera_path, encode_image, image_url, share_capture_file, store_image_settings
 from ..core.presentation.actor_payload import ACTOR_PAYLOAD_PROFILES, lean_observation
@@ -113,8 +115,10 @@ class Harness:
         self.store, self.robot, self.max_actions = store, robot, max_actions
         from ..core.presentation.actor_presentation import ActorPresentation
         self.actor_presentation = ActorPresentation(store)
-        from ..core.presentation.actor_output import ActorOutput
-        self.actor_output = ActorOutput(store, self.actor_presentation, actor_payload_profile)
+        from ..core.presentation.actor_output import ARX_STAGE_EXECUTION, ActorOutput
+        # Backend-declared startup contract (RoboDojo declares nothing: the unified ARX action's batch semantics).
+        self.actor_output = ActorOutput(store, self.actor_presentation, actor_payload_profile,
+                                        stage_execution=getattr(robot, "stage_execution", ARX_STAGE_EXECUTION))
         self._lean_compact = None
         if getattr(self.config.features, "lean_compact", False):
             from ..core.presentation.lean_compact import LeanCompact
@@ -132,6 +136,17 @@ class Harness:
         # Workbench passes its explicit profile; unprofiled custom backends keep
         # their existing legacy interface. Native RobotBackend defaults calibrated.
         self.observation_profile = observation_profile or (config.features.observation_profile if config is not None else getattr(robot, "observation_profile", LEGACY_ACTOR_PROFILE))
+        # The run condition's fail-closed information profile (robocasa.compliance; observation_policy
+        # .compliance_profile), or None. When set, evaluator fields are refused at any depth of capabilities,
+        # observations, receipts and their progress, backend query replies and program-readable records
+        # (_evaluator_boundary), a running native terminal may not carry a success value, and the model relay closes
+        # admission at the native terminal (_close_model_admission). Owners may set it after construction.
+        self.compliance = compliance_profile(self.config)
+        # First refused evaluator field ({location, path}) once one was found; it closes action admission.
+        self.boundary_violation = None
+        # The relay's closure at the native terminal ({reason, cancelled_calls}, or {status, ...} when no relay
+        # answered); None until a compliant episode ended.
+        self.model_admission_closure = None
         self.motion_review = (self.config.features.motion_review and hasattr(robot, "preview_motion") and has_calibration(self.observation_profile)) if motion_review is None else motion_review
         if type(self.motion_review) is not bool: raise ValueError("invalid_motion_review")
         if self.motion_review and not has_calibration(self.observation_profile):
@@ -144,7 +159,9 @@ class Harness:
         if self.depth_event_payload and not self.depth_auto_feedback:
             raise ValueError("depth_event_payload_requires_auto_feedback")
         from ..cortex.context.operation_memory import OperationMemory
-        self.operation_memory = OperationMemory(store, shared_store=grasp_memory_store)
+        # Under a compliance profile the memory directory is the episode's own; its texts say so.
+        self.operation_memory = OperationMemory(store, shared_store=grasp_memory_store,
+                                                episode_scope=compliance_profile(self.config) is not None)
         self.actor_payload_profile, self.enable_wait = actor_payload_profile, enable_wait
         self.image_settings = store_image_settings(store, self.config.images.to_dict())
         # Only full RGB images actually emitted to Astra advance these baselines.
@@ -217,9 +234,11 @@ class Harness:
         from ..robot.motion.motion_speed import SPEED_PRESETS, GRIPPER_SPEED_PRESETS
         self.capabilities = deepcopy(self.robot.start())
         from ..cortex.context.task_notes import handoff_policy
-        self.capabilities["handoff_policy"] = {
-            key: value for key, value in handoff_policy(self.config.features.airborne_handoff,
-                handoff_preference=self.config.features.handoff_preference).items() if key != "text"}
+        # A backend declares cross_arm_handoff False when its contract has no cross-arm handoff (a single arm).
+        if getattr(self.robot, "cross_arm_handoff", True):
+            self.capabilities["handoff_policy"] = {
+                key: value for key, value in handoff_policy(self.config.features.airborne_handoff,
+                    handoff_preference=self.config.features.handoff_preference).items() if key != "text"}
         limit = self.capabilities.get("action_budget", {}).get("native_step_limit")
         if type(limit) is int and limit > 0:
             self.native_budget_limit, self.native_budget_known = limit, True
@@ -239,6 +258,7 @@ class Harness:
                     mutually_exclusive_with="waypoint_speed_scales")
         if not self.enable_wait:
             self.capabilities.pop("bounded_wait", None)
+        self._evaluator_boundary(self.capabilities, "capabilities")
         require_actor_observation(self.capabilities, self.observation_profile)
         if self.motion_review and not hasattr(self.robot, "preview_motion"):
             raise ValueError("motion_review_backend_unavailable")
@@ -256,6 +276,32 @@ class Harness:
             self.home_check.capture_initial(observation)
             self.store.event("completion_guidance.home_reference", self.home_check.reference_record())
 
+    def _evaluator_boundary(self, value, location, correlation=None):
+        """Under a compliant condition (``self.compliance``), raise ``ValueError(EVALUATOR_FIELD_ERROR)`` when
+        ``value`` carries an ``EVALUATOR_FIELDS`` key at any depth, after recording the violation; otherwise return.
+
+        ``location`` names the channel in observer evidence (``capabilities``, ``observation``,
+        ``observation_bundle``, ``action_receipt``, ``action_progress``, ``backend_query:<name>``,
+        ``program_artifact:<kind>``). Without a profile nothing is inspected, so the parity condition and RoboDojo
+        keep their behaviour."""
+        if not self.compliance:
+            return
+        path = evaluator_field_path(value, EVALUATOR_FIELDS)
+        if path is not None:
+            self._record_boundary_violation(location, path, correlation)
+            raise ValueError(EVALUATOR_FIELD_ERROR)
+
+    def _record_boundary_violation(self, location, path, correlation=None):
+        """Keep the first violation, close action admission and record ``actor_boundary.violation`` (internal: the
+        channel and the key path, never a value). The run is then reported as an infrastructure failure."""
+        record = dict(location=location, path=[str(part) for part in path])
+        with self.lock:
+            self.accepting = False
+            if self.boundary_violation is None:
+                self.boundary_violation = record
+        self.store.event("actor_boundary.violation", dict(record, profile=self.compliance), correlation or {},
+                         world_kind="internal", source="actor_boundary")
+
     def action_budget(self):
         """Public execution accounting only; never score or evaluator success."""
         used = self.native_action_count if self.native_budget_known else None
@@ -269,6 +315,7 @@ class Harness:
     def publish_observation(self, raw, correlation=None, last_action_id=None, make_current=True):
         observation_id = new_id("obs")
         cameras = []
+        self._evaluator_boundary(raw, "observation", correlation)
         require_actor_observation(raw, self.observation_profile)
         state = actor_robot_state(raw["robot_state"], self.observation_profile)
         calibrated = has_calibration(self.observation_profile)
@@ -296,13 +343,21 @@ class Harness:
                                 synchronization=camera.get("capture_alignment"),
                                 control_dt_s=raw.get("control_dt_s"), image_encoding=encoding))
             if calibrated: cameras[-1].update(calibration_ref=calibration_ref, pose_sample_ref=pose_ref)
-            if allows_depth(self.observation_profile):
+            if raw.get("capture_id"):
+                cameras[-1]["capture_id"] = raw["capture_id"]
+            if allows_depth(self.observation_profile) and camera.get("depth_available") is False:
+                cameras[-1].update(depth_available=False,
+                    depth_unavailable_reason=camera["depth_unavailable_reason"])
+            elif allows_depth(self.observation_profile):
                 from ..perception.depth.depth_capture import validate_depth_archive
                 depth_data = Path(camera["depth_path"]).read_bytes()
                 validate_depth_archive(depth_data, camera)
                 depth_ref = self.store.put_artifact(depth_data, "depth", "application/x-npz")
                 cameras[-1].update(depth_ref=depth_ref, **{key: camera[key] for key in
                     ("depth_kind", "depth_unit", "depth_clip_m", "depth_shape")})
+            if camera.get("calibration_available") is False:
+                cameras[-1].update(calibration_available=False,
+                    calibration_unavailable_reason=camera.get("calibration_unavailable_reason", "not_supplied_by_environment"))
         state_ref = self.store.put_artifact(canonical(state).encode(), "robot_state", "application/json")
         bundle = dict(schema_version="0.1", **self.identity, world_kind="observed", observation_id=observation_id,
                       sim_step=raw.get("sim_step"), step_domain=raw.get("step_domain"), sim_time_s=raw.get("sim_time_s"),
@@ -311,6 +366,8 @@ class Harness:
                       calibration_id=digest(raw["camera_calibration"]) if calibrated else None, cameras=cameras, robot_state_ref=state_ref, last_action_id=last_action_id,
                       data_origin=raw.get("data_origin", "robodojo_runtime"))
         bundle["action_budget"] = self.action_budget()
+        if raw.get("capture_id"):
+            bundle["capture_id"] = raw["capture_id"]
         if calibrated: bundle["robot_model_ref"] = model_ref
         # Native public language instruction, never object poses or evaluator state.
         if raw.get("instruction") is not None:
@@ -337,7 +394,47 @@ class Harness:
 
     def observe(self, correlation=None):
         with self.robot_lock:
-            return self.publish_observation(self.robot.observe(), correlation)
+            try:
+                raw = self.robot.observe()
+            except NativeEpisodeEnded as ended:
+                # The worker refused: its episode already ended, possibly with a terminal that never reached us.
+                self._native_progress(ended.episode_terminal)
+                raise
+            return self.publish_observation(raw, correlation)
+
+    def backend_query(self, name, arguments=None, correlation=None):
+        """One read-only query the backend declares in ``capabilities.backend_queries`` (RoboCasa: stage previews,
+        world-map reads, mask lifts); it never steps physics and is not an action.
+
+        An undeclared name, or a backend without a ``query(name, args)`` port, raises
+        ``backend_query_unavailable:<name>`` before the robot is called. The call is serialized with execution and
+        observation on ``robot_lock``. The reply passes the actor boundary of observations and receipts
+        (``reject_privileged`` under the run's observation profile, and under a compliant condition the evaluator
+        fields at any depth) before any tool sees it, so a forbidden field raises instead of being returned. Every
+        answered or rejected call is recorded as an internal ``backend.query`` event. A backend's NativeEpisodeEnded
+        (the worker refused because its episode already ended) first processes the ended terminal it carries, as
+        ``observe`` and ``execute`` do."""
+        declared = (self.capabilities or {}).get("backend_queries") or ()
+        query = getattr(self.robot, "query", None)
+        if not isinstance(name, str) or name not in declared or not callable(query):
+            raise ValueError("backend_query_unavailable:" + str(name))
+        arguments = deepcopy(dict(arguments or {}))
+        with self.robot_lock:
+            try:
+                result = query(name, deepcopy(arguments))
+            except NativeEpisodeEnded as ended:
+                self._native_progress(ended.episode_terminal)        # as in observe
+                raise
+        try:
+            reject_privileged(result, self.observation_profile)
+            self._evaluator_boundary(result, "backend_query:" + name, correlation)
+        except ValueError as error:
+            self.store.event("backend.query", dict(name=name, arguments=arguments, status="rejected", reason=str(error)),
+                             correlation or {}, world_kind="internal")
+            raise
+        self.store.event("backend.query", dict(name=name, arguments=arguments, status="answered"), correlation or {},
+                         world_kind="internal")
+        return result
 
     def current_observation(self):
         if self.latest is None:
@@ -471,8 +568,16 @@ class Harness:
 
         def progress(value):
             value = dict(value)
-            self._native_progress(value.pop("episode_terminal", None))
-            raw_observation = value.pop("observation", None)
+            try:
+                self._native_progress(value.pop("episode_terminal", None))
+                raw_observation = value.pop("observation", None)
+                self._evaluator_boundary(value, "action_progress", correlation)
+            except ValueError as error:
+                if str(error) != EVALUATOR_FIELD_ERROR:
+                    raise
+                # Refused (compliant profile; the violation is recorded): nothing of this message is published, and
+                # the worker's final receipt still settles the action.
+                return
             if raw_observation:
                 value["observation_id"] = self.publish_observation(raw_observation, correlation, action_id)["observation_id"]
                 steps = value.get("executed_steps", 0)
@@ -486,7 +591,14 @@ class Harness:
         acknowledged_receipt = None
         try:
             with self.robot_lock:
-                raw_receipt = self.robot.execute(action, progress_callback=progress, cancel_flag=self.cancel)
+                try:
+                    raw_receipt = self.robot.execute(action, progress_callback=progress, cancel_flag=self.cancel)
+                except NativeEpisodeEnded as ended:
+                    # Refused before any motion because the episode already ended: the refusal receipt a worker returns
+                    # itself, carrying the ended terminal (processed below like any receipt's).
+                    raw_receipt = dict(status="rejected", reason=str(ended), executed_native_steps=0,
+                                       physics_advanced=False, episode_terminal=ended.episode_terminal,
+                                       terminal_observation=None)
                 capture = raw_receipt.pop("policy_capture", None)
                 if capture is not None:
                     # Policy inputs (raw RGB + EE state) belong to the policy bridge only.
@@ -501,6 +613,7 @@ class Harness:
                 self._native_progress(episode_terminal)
                 from ..robot.motion.motion_failure import archive_collision_witnesses
                 archive_collision_witnesses(self.store, raw_receipt, self.observation_profile)
+                self._evaluator_boundary(raw_receipt, "action_receipt", correlation)
                 reject_privileged(raw_receipt, self.observation_profile,
                     stage_ids=[stage["id"] for stage in action["stages"]] if action.get("type") == "BatchAction" else None)
                 validate_display(raw_receipt)
@@ -566,6 +679,11 @@ class Harness:
                                observation_unavailable_reason="worker_acknowledgement_or_capture_failed")
                 self.accepting = False
         with self.lock:
+            if (execution_unconfirmed(receipt)
+                    and getattr(self.robot, "native_count_after_unconfirmed", "kept") == "unknown"):
+                # The last confirmed counter is only a lower bound after an
+                # uncertain dispatch or stop. A fresh image does not reconcile it.
+                self.native_budget_known = False
             receipt["action_budget"] = self.action_budget()
             self.states[action_id] = receipt
             self.store.save("action_receipt", action_id, receipt)
@@ -584,9 +702,18 @@ class Harness:
         return self.action(action_id)
 
     def _native_progress(self, terminal):
-        """Keep evaluator state private; publish only filtered execution budget."""
+        """Keep evaluator state private; publish only filtered execution budget.
+
+        Under a compliant condition a running terminal (``ended`` not true) carrying a ``success`` key is refused
+        before it is stored (fail closed), and the ended terminal closes model admission at the relay
+        (``_close_model_admission``) and records the verdict (``runtime/native_verdict``) before ``episode_done``
+        is set, so no model request is admitted after it. A closure the relay does not confirm stops the run at once
+        (``request_stop``) and makes it an infrastructure failure (``admission_failure``)."""
         if terminal is None:
             return
+        if self.compliance and terminal.get("ended") is not True and "success" in terminal:
+            self._record_boundary_violation("native_terminal", ("success",))
+            raise ValueError(EVALUATOR_FIELD_ERROR)
         with self.lock:
             count = terminal.get("native_action_count", 0)
             if type(count) is int and count >= 0:
@@ -603,11 +730,83 @@ class Harness:
             if terminal.get("ended") and not self.episode_done.is_set():
                 self.episode_terminal = terminal
                 self.accepting = False
+                if self.compliance and not self._close_model_admission():
+                    # Fail closed: the relay may still admit model requests after the terminal, so the condition's
+                    # boundary does not hold. Stop at once (no admission, a running action cancelled); the run is
+                    # reported as an infrastructure failure (admission_failure) and is not scored.
+                    self.request_stop()
                 reference = self.store.put_artifact(canonical(terminal).encode(), "native_terminal", "application/json", "observer")
                 self.store.event("environment.ended", {"result_ref": reference}, source="private_evaluator")
+                if self.compliance and type(terminal.get("success")) is bool:
+                    # The episode's verdict, durable before anything after it can fail (scoring reads it when the
+                    # native evaluation is missing). RoboCasa scores success as 1 and failure as 0.
+                    self.store.set_state("runtime", "native_verdict", dict(
+                        success=terminal["success"], reason=terminal.get("reason"),
+                        native_action_count=terminal.get("native_action_count"), score_scale="binary",
+                        source="native_terminal", profile=self.compliance))
                 self.episode_done.set()
                 if self.on_episode_end:
                     self.on_episode_end()
+
+    def _close_model_admission(self, reason="native_episode_ended"):
+        """Close the episode's model relay (``ModelRequestProxy.close_admission``) at the native terminal: later
+        generation and auxiliary requests are refused and calls in flight are cancelled. Keeps the relay's answer in
+        ``model_admission_closure`` and returns whether the relay confirmed the closure. Without a relay (startup,
+        test doubles) or when the relay refuses, the record says so (``no_relay``, ``close_failed``) and the caller
+        fails closed; the terminal is still processed. ``reason`` is recorded with the closure (``finish_trial``
+        closes it with ``trial_finish`` before its first hold step); the relay keeps its first closure."""
+        close = getattr(getattr(self, "model_proxy", None), "close_admission", None)
+        if not callable(close):
+            self.model_admission_closure = dict(status="no_relay")
+            return False
+        try:
+            self.model_admission_closure = dict(close(reason), status="closed")
+            return True
+        except Exception as error:
+            self.model_admission_closure = dict(status="close_failed", error_type=type(error).__name__)
+            self.store.event("model_admission.close_failed", dict(error_type=type(error).__name__),
+                             world_kind="internal")
+            return False
+
+    @property
+    def admission_failure(self):
+        """Under a compliant condition, the infrastructure failure of a native terminal whose relay closure was not
+        confirmed (``model_admission_not_closed: <status>``), else None. The gateway reports it as the run's
+        ``infrastructure_error``; the scoring policy leaves such a run unscored."""
+        closure = self.model_admission_closure
+        if self.compliance and isinstance(closure, dict) and closure.get("status") != "closed":
+            return "model_admission_not_closed: " + str(closure.get("status"))
+        return None
+
+    def finish_trial(self, cause=None):
+        """Observer end of a sequential trial (RoboCasa ``robocasa.trial_protocol='official_sequential'``) once the
+        actor's part of the episode is over: the backend steps its hold action until the native terminal (the first
+        success or the horizon), as the official loop's episode runs to its end (``RobotBackend.finish_trial``); with
+        a terminal already reached it only reports the trial. It is not an action: nothing is recorded as an action
+        request or receipt, and nothing of it reaches the actor. Action admission closes first (``request_stop``) and,
+        under a compliant condition, model admission too, before the first hold step; the ended terminal then takes
+        the path of every native terminal (``_native_progress``: the verdict, ``environment.ended``, ``episode_done``),
+        so the evaluation and the summary see only the final terminal. Records the trial (observer artifact
+        ``trial_protocol``, event ``environment.trial_finished``, ``runtime/trial_protocol``) and returns the record.
+        ``cause`` is the host's stop reason. Refuses while an action runs."""
+        finish = getattr(self.robot, "finish_trial", None)
+        if not callable(finish):
+            raise ValueError("trial_finish_unavailable_for_backend")
+        with self.lock:
+            if self.active_action:
+                raise ValueError("trial_finish_requires_idle_robot")
+        self.request_stop()
+        if self.compliance and not self.episode_terminal:
+            self._close_model_admission("trial_finish")
+        with self.robot_lock:
+            reply = finish(cause)
+        terminal = reply.get("episode_terminal") if isinstance(reply, dict) else None
+        self._native_progress(terminal)
+        record = dict((reply or {}).get("trial") or {}, cause=cause, episode_terminal=terminal)
+        reference = self.store.put_artifact(canonical(record).encode(), "trial_protocol", "application/json", "observer")
+        self.store.set_state("runtime", "trial_protocol", record)
+        self.store.event("environment.trial_finished", {"result_ref": reference}, source="private_evaluator")
+        return record
 
     def invalidate_scene(self, action_id):
         head=self.scene.head(self.identity)
@@ -718,6 +917,7 @@ class Harness:
         if (roi is not None or scale != 1) and camera_id is None: raise ValueError("image_view_requires_camera_id")
         if type(scale) is not int or not 1 <= scale <= 4: raise ValueError("invalid_image_scale")
         if camera_id is not None and camera_id not in [camera["camera_id"] for camera in bundle["cameras"]]: raise ValueError("unknown_camera")
+        self._evaluator_boundary(bundle, "observation_bundle", correlation)
         require_actor_observation(bundle, self.observation_profile)
         _, state_bytes = self.store.resolve_artifact(bundle["robot_state_ref"], allowed_scopes=("actor",))
         metadata = dict(bundle=bundle, robot_state=actor_robot_state(json.loads(state_bytes), self.observation_profile))
@@ -951,10 +1151,15 @@ class Harness:
             result = dict(robot_id=selected, section=section,
                 available=calibration["available"], calibration=calibration)
         else:
-            result = robot_information(selected, section)
+            reader = getattr(getattr(self, 'robot', None), 'robot_information', None)
+            native_reference = selected == current and callable(reader)
+            result = reader(section) if native_reference else robot_information(selected, section)
+            if native_reference and getattr(getattr(self.config, "robocoliseum", None), "contact_geometry", "off") == "registered":
+                from ..robot.backends.robocoliseum.contact_geometry import robot_information_result  # G2 geometry
+                result = robot_information_result(self, section, result)
             if section == "default":
                 result["calibration"] = calibration
-                if result.get("available"):
+                if result.get("available") and not native_reference:
                     geometry = result["reference"]["geometry"]
                     path = robot_resource_path(selected, geometry["resource_id"])
                     if path is None:
@@ -1054,6 +1259,17 @@ class Harness:
         """Trusted in-process compatibility entry; actors/programs use invoke."""
         return wire_response(self.invoke(name, args, correlation, role="trusted_legacy"))
 
+    def _program_default_timeout(self, name):
+        rc = getattr(self.config, 'robocoliseum', None)
+        environment = getattr(getattr(self.config, 'backend', None), 'environment', None)
+        if (name == 'robot_action' and environment == 'robocoliseum'
+                and getattr(rc, 'default_timeout_policy', 'fixed') == 'rows'):
+            # The row-scaled deadline is known only after preview; programs
+            # supply their remaining time as its cap.
+            return min(300., rc.action_timeout_s)
+        return self.tool_registry.spec(name, role='program').definition[
+            'inputSchema'].get('properties', {}).get('timeout_s', {}).get('default')
+
     def program_services(self):
         """Bind program permissions and atomic action ownership on the server."""
         from .programs.runner import ProgramServices
@@ -1084,7 +1300,11 @@ class Harness:
             observation=observation, action_active=active,
             cancel_action=lambda identifier: active(identifier, cancel=True),
             sandbox_enabled=self.config.features.sandbox_enabled,
-            workspace_modules=scene3d_workspace_modules(self))
+            default_timeout=self._program_default_timeout,
+            workspace_modules=scene3d_workspace_modules(self),
+            # Read at call time: an owner may set the compliance profile after the services were bound.
+            evaluator_check=lambda value, location: self._evaluator_boundary(value, location),
+            withhold_evaluator_fields=lambda: bool(self.compliance))
 
     def policy_step(self, args, correlation):
         if "dual_arm_progression" in args:

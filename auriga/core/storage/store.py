@@ -127,6 +127,10 @@ class Store:
                     self.db.execute("INSERT OR IGNORE INTO state_updates(kind,id) SELECT kind,id FROM state ORDER BY rowid")
         self.source_instance_id = new_id("gateway")
         self.source_seq = 0
+        # storage.progress_frames (W2, default None): called with each event
+        # after it is committed (frame_retention.install); a listener fault
+        # never reaches the caller.
+        self.event_listener = None
 
     def _require_writer(self):
         if self.read_only:
@@ -145,6 +149,12 @@ class Store:
                      storage_key=sha, access_scope=access_scope)
         with self.lock, self.db:
             self.db.execute("INSERT OR IGNORE INTO artifacts VALUES (?,?)", (identifier, canonical(value)))
+            if not path.exists():
+                # A storage-elision prune (W2) may have removed an identical
+                # blob between the check above and this insert.
+                temporary = self.blobs / new_id("tmp")
+                temporary.write_bytes(data)
+                os.replace(temporary, path)
         return f"artifact:{identifier}"
 
     def artifact(self, reference):
@@ -198,6 +208,20 @@ class Store:
             self.db.execute("INSERT OR REPLACE INTO state_updates(kind,id) VALUES (?,?)", (kind, identifier))
         return value
 
+    def set_states(self, kind, values):
+        """Several ``set_state`` rows of one kind in one transaction (all or none)."""
+        self._require_writer()
+        with self.lock, self.db:
+            for identifier, value in values.items():
+                content = canonical(value)
+                old = self.db.execute("SELECT body FROM state WHERE kind=? AND id=?", (kind, identifier)).fetchone()
+                if old and old[0] == content:
+                    continue
+                self.db.execute("INSERT INTO state VALUES (?,?,?) ON CONFLICT(kind,id) DO UPDATE SET body=excluded.body",
+                                (kind, identifier, content))
+                self.db.execute("INSERT OR REPLACE INTO state_updates(kind,id) VALUES (?,?)", (kind, identifier))
+        return values
+
     def resolve_image(self, reference, allowed_scopes=("actor", "internal")):
         """Explicitly permit a labelled video reconstruction when RGB was pruned."""
         try:
@@ -214,10 +238,30 @@ class Store:
         if observation is None:
             return None
         cameras = []
+        elision = None
         for camera in observation["cameras"]:
             info, path = self.artifact(camera["rgb_ref"])
             mapping = None if path.exists() else self.read_state("image_archive", info["artifact_id"])
-            cameras.append({**camera, **({"image_reconstruction": mapping} if mapping else {})})
+            extra = {"image_reconstruction": mapping} if mapping else {}
+            for key, field in (("rgb_ref", "image_storage"), ("depth_ref", "depth_storage")):
+                # storage.progress_frames='exposed_only': these pixels were not retained.
+                if not camera.get(key) or (key == "rgb_ref" and (mapping or path.exists())):
+                    continue
+                if key == "depth_ref":
+                    try:
+                        depth_info, depth_path = self.artifact(camera[key])
+                    except KeyError:
+                        continue
+                    if depth_path.exists():
+                        continue
+                    identifier = depth_info["artifact_id"]
+                else:
+                    identifier = info["artifact_id"]
+                if elision is None:
+                    elision = self.read_state("storage_elision", observation.get("observation_id")) or {}
+                if any(item.get("artifact_id") == identifier for item in elision.get("artifacts") or []):
+                    extra[field] = dict(retained=False, reason=elision.get("reason"))
+            cameras.append({**camera, **extra})
         return {**observation, "cameras": cameras}
 
     def read_state(self, kind, identifier, default=None):
@@ -351,6 +395,11 @@ class Store:
             cursor = self.db.execute("INSERT INTO events(body) VALUES (?)", (canonical(event),))
             event["server_seq"] = cursor.lastrowid
             self.db.execute("UPDATE events SET body=? WHERE seq=?", (canonical(event), cursor.lastrowid))
+        if self.event_listener is not None:
+            try:
+                self.event_listener(event)
+            except Exception:
+                pass
         return event
 
     def ingest_event(self, value):
@@ -386,7 +435,7 @@ class Store:
         with self.lock:
             rows = self.db.execute("""SELECT body FROM events
                 WHERE json_extract(body,'$.type') IN
-                    ('motion.cost_preview', 'action.batch_preview', 'program.call_started')
+                    ('motion.cost_preview', 'action.batch_preview', 'action.stage_preview', 'program.call_started')
                 AND json_extract(body,'$.episode_id')=?
                 AND json_extract(body,'$.correlation.thread_id')=?
                 AND json_extract(body,'$.correlation.turn_id')=? ORDER BY seq""",

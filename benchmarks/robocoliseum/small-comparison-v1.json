@@ -1,0 +1,153 @@
+{
+  "version": 1,
+  "name": "三框架公开配置小规模对比",
+  "native_revision": "1c925cde6ebfef167d34e946d4641f134db89dd0",
+  "seed": 1,
+  "pause_physics_during_inference": true,
+  "cases": [
+    {
+      "task": "g2op_if_pick_block_color",
+      "track": "instruction",
+      "task_name": "table_task_1_g2_op",
+      "sub_task_name": "pick_block_color",
+      "layout_id": 0,
+      "instruction_index": 0,
+      "task_file_index": 0,
+      "seed": 1,
+      "instruction": "Right arm picks up red block on the table",
+      "instruction_id": 1,
+      "evaluation_task_name": "table_task_1_g2_op",
+      "native_files": {
+        "source/geniesim_benchmark/src/geniesim_benchmark/config/g2op_if_pick_block_color.yaml": "dc79e01505e2275d24633a5db6499388db5068a9b2f06bcd08b704ed2e020b67",
+        "source/geniesim_benchmark/src/geniesim_benchmark/benchmark/config/llm_task/pick_block_color/0/instructions.json": "1540f5df36a00e7b64385dfc0d1f747256139b613ecc699585529f3f15c80f55",
+        "source/geniesim_benchmark/src/geniesim_benchmark/benchmark/config/eval_tasks/table_task_1_g2_op.json": "f6877e1c4fa12ef813bfec86c169aba6aa65dc68d4da5e0cfe8836eaab1e2809"
+      }
+    },
+    {
+      "task": "g2op_if_pick_block_number",
+      "track": "instruction",
+      "task_name": "table_task_0_g2_op",
+      "sub_task_name": "pick_block_number",
+      "layout_id": 0,
+      "instruction_index": 0,
+      "task_file_index": 0,
+      "seed": 1,
+      "instruction": "Left arm picks up the block shaped like number 6 on the table",
+      "instruction_id": 1,
+      "evaluation_task_name": "table_task_0_g2_op",
+      "native_files": {
+        "source/geniesim_benchmark/src/geniesim_benchmark/config/g2op_if_pick_block_number.yaml": "587bc19949042cd34a522c77f240502fc9b2d014bd3575d879f84aa427853d6a",
+        "source/geniesim_benchmark/src/geniesim_benchmark/benchmark/config/llm_task/pick_block_number/0/instructions.json": "0938b253254d3944d627442493ca32dff1fb4111a5948d4094b9783e58fb16f4",
+        "source/geniesim_benchmark/src/geniesim_benchmark/benchmark/config/eval_tasks/table_task_0_g2_op.json": "87a0adb52f2ae0cd425b75b35326885bc3e4d2e393dd29b8d46756c55013d4b5"
+      }
+    },
+    {
+      "task": "g2op_if_straighten_object",
+      "track": "instruction",
+      "task_name": "table_task_0_g2_op",
+      "sub_task_name": "straighten_object",
+      "layout_id": 0,
+      "instruction_index": 0,
+      "task_file_index": 0,
+      "seed": 1,
+      "instruction": "Left arm picks up the Coca-Cola on the table, Left arm straightens the Coca-Cola and returns it to the original position",
+      "instruction_id": null,
+      "evaluation_task_name": "table_task_0_g2_op",
+      "native_files": {
+        "source/geniesim_benchmark/src/geniesim_benchmark/config/g2op_if_straighten_object.yaml": "5072b5682b1b2605dfd9bdb7c1b8366a222a004b5a073d5439a191f60dc59c37",
+        "source/geniesim_benchmark/src/geniesim_benchmark/benchmark/config/llm_task/straighten_object/0/instructions.json": "4a9c9f9914ab5e48059c82d98b6143b5c4b32133812a8d92b896908a0705f36d",
+        "source/geniesim_benchmark/src/geniesim_benchmark/benchmark/config/eval_tasks/table_task_0_g2_op.json": "87a0adb52f2ae0cd425b75b35326885bc3e4d2e393dd29b8d46756c55013d4b5"
+      }
+    },
+    {
+      "task": "g2op_spatial_place_object_relative_position",
+      "track": "spatial",
+      "task_name": "table_task_2_g2_op",
+      "sub_task_name": "place_object_relative_position",
+      "layout_id": 0,
+      "instruction_index": 0,
+      "task_file_index": 0,
+      "seed": 1,
+      "instruction": "place the bowl sponge to the left of the paper cup",
+      "instruction_id": null,
+      "evaluation_task_name": "table_task_2_g2_op",
+      "native_files": {
+        "source/geniesim_benchmark/src/geniesim_benchmark/config/g2op_spatial_place_object_relative_position.yaml": "6a02d1d11052e30cd4779df52543916a5d575b3b17d897859bd3b816e1db9b90",
+        "source/geniesim_benchmark/src/geniesim_benchmark/benchmark/config/llm_task/place_object_relative_position/0/instructions.json": "fcc91f16aa06b2584a122e5ae18a4ebed6d520883cd33da39e972e4828b3c3e3",
+        "source/geniesim_benchmark/src/geniesim_benchmark/benchmark/config/eval_tasks/table_task_2_g2_op.json": "d968ae49dffdb5dd55cf561300820d150548c0f4255b33edbf81f6650661daca"
+      }
+    },
+    {
+      "task": "g2op_manip_place_block_into_box",
+      "track": "manip",
+      "task_name": "table_task_2_g2_op",
+      "sub_task_name": "place_block_into_box",
+      "layout_id": 0,
+      "instruction_index": 0,
+      "task_file_index": 0,
+      "seed": 1,
+      "instruction": "The left arm picks up the yellow circular block from the table, place the yellow round block into the round hole of the block box.",
+      "instruction_id": null,
+      "evaluation_task_name": "table_task_2_g2_op",
+      "native_files": {
+        "source/geniesim_benchmark/src/geniesim_benchmark/config/g2op_manip_place_block_into_box.yaml": "3d14b32d52e76c6c7108b179613de315cff43df6b9a4d398ee8915ec4b7ba9a9",
+        "source/geniesim_benchmark/src/geniesim_benchmark/benchmark/config/llm_task/place_block_into_box/0/instructions.json": "fb7fca7502c8d79dfb5be93b4e086a4a646477d73325d0a64064dddae726d3fe",
+        "source/geniesim_benchmark/src/geniesim_benchmark/benchmark/config/eval_tasks/table_task_2_g2_op.json": "d968ae49dffdb5dd55cf561300820d150548c0f4255b33edbf81f6650661daca"
+      }
+    },
+    {
+      "task": "g2op_manip_pour_workpiece",
+      "track": "manip",
+      "task_name": "laboratory_06_g2_op",
+      "sub_task_name": "pour_workpiece",
+      "layout_id": 0,
+      "instruction_index": 0,
+      "task_file_index": 0,
+      "seed": 1,
+      "instruction": "Pour the workpiece into the box with the right arm.",
+      "instruction_id": 1,
+      "evaluation_task_name": "laboratory_06_g2_op",
+      "native_files": {
+        "source/geniesim_benchmark/src/geniesim_benchmark/config/g2op_manip_pour_workpiece.yaml": "41a5aa0a17051fb215a0943ad61b2af23add077cc3f12acd442a6990cc7bf59b",
+        "source/geniesim_benchmark/src/geniesim_benchmark/benchmark/config/llm_task/pour_workpiece/0/instructions.json": "49956e465c5d529a9f797acd3b4b6bd671378459b252a2be7b73efd0e79bc035",
+        "source/geniesim_benchmark/src/geniesim_benchmark/benchmark/config/eval_tasks/laboratory_06_g2_op.json": "df5136bb3e90d78f7aaf5ad36a1509fbdd2ea7d76545e2650501136e3ffd30f8"
+      }
+    },
+    {
+      "task": "g2op_robust_camposgen_pick_block_color",
+      "track": "robust",
+      "task_name": "table_task_1_g2_op_camposgen",
+      "sub_task_name": "pick_block_color",
+      "layout_id": 0,
+      "instruction_index": 0,
+      "task_file_index": 0,
+      "seed": 1,
+      "instruction": "Right arm picks up red block on the table",
+      "instruction_id": 1,
+      "evaluation_task_name": "table_task_1_g2_op_camposgen",
+      "native_files": {
+        "source/geniesim_benchmark/src/geniesim_benchmark/config/g2op_robust_camposgen_pick_block_color.yaml": "76dbf9f97f7534eebb5bab660de058d62a890ccdcaa627e72a9abaef1622c1c9",
+        "source/geniesim_benchmark/src/geniesim_benchmark/benchmark/config/llm_task/pick_block_color/0/instructions.json": "1540f5df36a00e7b64385dfc0d1f747256139b613ecc699585529f3f15c80f55",
+        "source/geniesim_benchmark/src/geniesim_benchmark/benchmark/config/eval_tasks/table_task_1_g2_op_camposgen.json": "46c43f0cad49d67c9cb90a5e67ba05932755ecb5dbf1814cb0fc8c5db811e17a"
+      }
+    },
+    {
+      "task": "g2op_robust_camqualgen_pick_block_color",
+      "track": "robust",
+      "task_name": "table_task_1_g2_op_camqualgen",
+      "sub_task_name": "pick_block_color",
+      "layout_id": 0,
+      "instruction_index": 0,
+      "task_file_index": 0,
+      "seed": 1,
+      "instruction": "Right arm picks up red block on the table",
+      "instruction_id": 1,
+      "evaluation_task_name": "table_task_1_g2_op_camqualgen",
+      "native_files": {
+        "source/geniesim_benchmark/src/geniesim_benchmark/config/g2op_robust_camqualgen_pick_block_color.yaml": "427fb41a88f82b84e2df08b299310114dbcb360845f9f91c61f2b187e0262ea9",
+        "source/geniesim_benchmark/src/geniesim_benchmark/benchmark/config/llm_task/pick_block_color/0/instructions.json": "1540f5df36a00e7b64385dfc0d1f747256139b613ecc699585529f3f15c80f55",
+        "source/geniesim_benchmark/src/geniesim_benchmark/benchmark/config/eval_tasks/table_task_1_g2_op_camqualgen.json": "fe5749c0027cd417a5065111c5196823f26fd6aaa9a6ba5343028ba8caf5c8bc"
+      }
+    }
+  ]
+}
