@@ -1,0 +1,53 @@
+--- a/wall_x/model/qact/qwen3_5/qwen3_5_inference_mixin.py
++++ b/wall_x/model/qact/qwen3_5/qwen3_5_inference_mixin.py
+@@ -6,6 +6,7 @@
+ from typing import Optional
+ from torchdiffeq import odeint
+ 
++from atom_confidence.wallx import begin_pass, finish_candidate
+ from wall_x.model.core.refiner import RefinerConfig, refine
+ 
+ logger = logging.getLogger(__name__)
+@@ -364,6 +365,7 @@
+         action_embeds_0 = action_embeds_0[
+             :, :, : self.config.vla_config.dim_inputs[1]
+         ].to(inputs_embeds.dtype)
++        begin_pass(adarms_cond_0, attention_mask)
+         prefill_output = self.model.language_model(
+             input_ids=None,
+             position_ids=position_ids,
+@@ -392,6 +394,7 @@
+         )
+ 
+         def run_postfix(action_embeds, adarms_cond):
++            begin_pass(adarms_cond, attention_mask)
+             # Linear-attention states are deliberately excluded from this
+             # optimization.  Clearing them keeps every ODE evaluation
+             # independent while the full-attention prefix K/V stays shared.
+@@ -441,6 +444,7 @@
+             num_inference_timesteps=num_inference_timesteps,
+             run_lm=run_postfix,
+         )
++        finish_candidate(predict_action_norm)
+ 
+         predict_action = self.action_preprocessor.normalizer_action.unnormalize_data(
+             predict_action_norm, dataset_names
+--- a/wall_x/model/qact/qwen3_5/qwen3_5_vla_attention.py
++++ b/wall_x/model/qact/qwen3_5/qwen3_5_vla_attention.py
+@@ -3,6 +3,8 @@
+ import torch.nn as nn
+ import torch.nn.functional as F
+ from typing import Callable
++
++from atom_confidence.wallx import observe_kv
+ 
+ from transformers.activations import ACT2FN
+ from transformers.utils import logging
+@@ -581,6 +583,7 @@
+         ):
+             attention_mask = attention_mask.unsqueeze(1)
+ 
++        observe_kv(self, key_states, value_states)
+         attn_output, attn_weights = attention_interface(
+             self,
+             query_states,

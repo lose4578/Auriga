@@ -660,7 +660,7 @@ class AtomSession:
         place = lambda c: c - offset  # noqa: E731
         return (place(now), [(place(c), c) for c in recent], [(ids[c], c) for c in shown], (place(current), current))
 
-    def infer(self, images, state, instruction, task_instruction=None, task_levels=None):
+    def infer(self, images, state, instruction, task_instruction=None, task_levels=None, *, mc_remaining_steps=None):
         import numpy as np
 
         if self.task_id is None or self.clock < 0:
@@ -699,6 +699,12 @@ class AtomSession:
             observation["atom_task"] = dict(atom)
         if omit:
             observation["omit_global_task"] = True
+        if mc_remaining_steps is not None:
+            if type(mc_remaining_steps) is not int or mc_remaining_steps <= 0:
+                raise ValueError("invalid_mc_native_budget")
+            if omit or not task_instruction or global_task.strip() != task_instruction.strip():
+                raise ValueError("atom_mc_requires_visible_native_l3")
+            observation["atom_mc_v1"] = {"remaining_steps": mc_remaining_steps}
         started = time.perf_counter()
         result = self.client.request("infer", {"observation": observation}, step=self.inferences)["payload"]
         elapsed = time.perf_counter() - started
@@ -712,6 +718,12 @@ class AtomSession:
         if type(count) is not int or type(stride) is not int or not 0 <= count <= 64 or not 1 <= stride <= 16:
             raise ValueError("invalid_atom_recent_window")
         rows = validate_actions(result.get("actions"), minimum=self.replan_steps)
+        mc_score = {}
+        if mc_remaining_steps is not None:
+            q = result.get("q_l3")
+            if type(q) not in (int, float) or not 0 <= q <= 1:
+                raise ValueError("missing_or_invalid_atom_q_l3")
+            mc_score["q_l3"] = float(q)
         self.short_term, self.stride = count, stride
         self.inferences += 1
         # Keep what a later request (clock > now) can still show: the latest atom starts and the recent window.
@@ -726,7 +738,7 @@ class AtomSession:
         return dict(actions=rows, chunk_length=len(rows), sim_frame=now, inference_seconds=elapsed,
                     memory_frame_ids=list(ids), recent_frame_ids=[i for i, _ in recent], atom_index=self.atom_index,
                     long_term_frames=[c for _, c in long_term], episode_continued=self.continued,
-                    recent_mode=self.effective_recent_mode, task_levels=levels)
+                    recent_mode=self.effective_recent_mode, task_levels=levels, **mc_score)
 
 
 # --------------------------------------------------------------------------- stdio bridge
@@ -764,9 +776,10 @@ def serve(session, client, lines, emit):
                     images, state = cap_images, cap_state
             if images is None:
                 raise ValueError("wallx_infer_requires_a_capture")
+            mc = {"mc_remaining_steps": request["mc_remaining_steps"]} if "mc_remaining_steps" in request else {}
             emit(dict(status="inference_completed", **session.infer(images, state, request["instruction"],
                                                                      request.get("task_instruction"),
-                                                                     request.get("task_levels"))))
+                                                                     request.get("task_levels"), **mc)))
         elif operation == "close":
             emit(dict(status="closed"))
             return

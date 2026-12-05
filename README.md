@@ -224,6 +224,8 @@ to hand a subtask to a configured action-model server. Enable `features.wall_oss
 it is disabled by default. Policy chunks still execute through `Harness.execute`, and the agent receives the
 recorded receipt and final observation. Software integration checks do not establish Claude Code + WALL-OSS task performance.
 
+For a frozen Atom policy, the [L3 Monte Carlo judge](services/atom_confidence/README.md) provides a training entry point and an optional pre-execution handoff threshold.
+
 ---
 
 ## Quick Start

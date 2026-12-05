@@ -135,7 +135,7 @@ class XPolicyLabProcessPolicy:
             request.update(memory=memory, episode_key=episode_key)
         return self._exchange(request, "reset", self.timeout_s + 10)
 
-    def infer(self, capture_paths, instruction, task_instruction=None, task_levels=None):
+    def infer(self, capture_paths, instruction, task_instruction=None, task_levels=None, *, mc_remaining_steps=None):
         """``task_instruction`` (the episode's native task text) is forwarded only when given (Atom L3);
         ``task_levels`` (Atom model_choice: global_task, sub_task, atom) only when given."""
         request = dict(op="infer", capture_paths=[str(path) for path in capture_paths], instruction=instruction)
@@ -143,6 +143,8 @@ class XPolicyLabProcessPolicy:
             request["task_instruction"] = task_instruction
         if task_levels is not None:
             request["task_levels"] = task_levels
+        if mc_remaining_steps is not None:
+            request["mc_remaining_steps"] = mc_remaining_steps
         return self._exchange(request, "inference_completed", self.timeout_s + 10)
 
     def close(self):

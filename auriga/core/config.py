@@ -781,6 +781,9 @@ class WallOssConfig(Section):
     atom_recent_mode: str = option('auto', choices=('auto', 'explicit', 'strict'))
     # adapter 'atom': explicitly opt in to legacy servers missing v2 hello_ack capabilities.
     atom_allow_legacy_server: bool = False
+    # Optional minimum probability of Atom completing the native L3 autonomously.
+    # None disables judging; 0 requests scores without rejecting any scored candidate.
+    atom_mc_min_probability: float | None = option(minimum=0, maximum=1)
 
 
 @dataclass(frozen=True)
@@ -1480,7 +1483,7 @@ OMITTED_DEFAULT_SECTIONS = {'robocasa': (RoboCasaConfig, None), 'robocoliseum': 
 # snapshots always carry the field, or None. Every snapshot omits model.route_failover while it equals its default, so
 # snapshots keep the keys of a checkout without it (RoboDojo and RoboCasa: a74e905). default_document() restores the
 # defaults.
-OMITTED_DEFAULT_FIELDS = {('model', 'route_failover'): None}
+OMITTED_DEFAULT_FIELDS = {('model', 'route_failover'): None, ('wall_oss', 'atom_mc_min_probability'): None}
 # What a RoboColiseum policy-config.json keeps at its defaults too (Config.to_dict(keep=...); written by
 # apps/robocoliseum/runner.py and apps/robocoliseum_hosted/episode.py): the gateway's Config.load layers
 # configs/auriga.json and configs/auriga.local.json under that file, so writing these out keeps a host file's storage
@@ -1586,6 +1589,9 @@ class Config(Section):
             raise ConfigError('wall_oss_gate_atom_l3l2_v1_requires_instruction_levels_l3_l2')
         if self.wall_oss.atom_level_updates == 'supervisor' and self.wall_oss.gate != 'atom_levels_v1':
             raise ConfigError('wall_oss_atom_level_updates_requires_gate_atom_levels_v1')
+        if self.wall_oss.atom_mc_min_probability is not None and (
+                self.wall_oss.adapter != 'atom' or not 0 <= self.wall_oss.atom_mc_min_probability <= 1):
+            raise ConfigError("atom_mc_min_probability requires the atom adapter and a probability in [0,1]")
         if self.wall_oss.atom_level_updates == 'gripper' and (self.wall_oss.adapter != 'atom'
                                                              or self.wall_oss.gate != 'atom_l1_v1'):
             raise ConfigError('wall_oss_atom_level_updates_gripper_requires_adapter_atom_and_gate_atom_l1_v1')

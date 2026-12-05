@@ -26,6 +26,32 @@ class RecordingPolicy(FakePolicy):
 
 
 class AtomDelegationCheck(DelegationFixture):
+    def test_mc_gate_drops_low_candidate_and_reports_only_executed_native_steps(self):
+        class ScoredPolicy(RecordingPolicy):
+            scores = iter((0.5, 0.49))
+
+            def infer(self, *args, mc_remaining_steps):
+                self.remaining = getattr(self, "remaining", []) + [mc_remaining_steps]
+                return dict(super().infer(*args), q_l3=next(self.scores))
+
+        policy = ScoredPolicy()
+        harness, robot = self.harness(temporary(self), policy, wall_oss=dict(
+            adapter="atom", replan_steps=16, atom_mc_min_probability=0.5))
+        receipt = self.delegate(harness, instruction=STEP, max_policy_steps=48).data["receipt"]
+        self.assertEqual((receipt["stop_reason"], receipt["inference_calls"]), ("atom_low_confidence", 2))
+        self.assertEqual((receipt["policy_steps_used"], len(receipt["chunk_action_ids"])), (16, 1))
+        self.assertEqual(policy.remaining, [robot.step_limit, robot.step_limit - 16])
+
+    def test_enabled_mc_gate_rejects_unscored_chunk_before_execution(self):
+        class UnscoredPolicy(RecordingPolicy):
+            def infer(self, *args, mc_remaining_steps):
+                return super().infer(*args)
+
+        harness, _ = self.harness(temporary(self), UnscoredPolicy(),
+                                  wall_oss=dict(adapter="atom", atom_mc_min_probability=0.5))
+        receipt = self.delegate(harness, instruction=STEP, max_policy_steps=16).data["receipt"]
+        self.assertEqual((receipt["stop_reason"], receipt["chunk_action_ids"]), ("policy_error", []))
+
     def test_atom_adapter_forwards_native_task_text_and_keeps_actor_record_unchanged(self):
         policy = RecordingPolicy()
         harness, _ = self.harness(temporary(self), policy, wall_oss=dict(adapter="atom", replan_steps=24))

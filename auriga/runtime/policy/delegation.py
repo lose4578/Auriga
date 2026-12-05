@@ -41,7 +41,7 @@ from .policy_capture import capture_path, capture_summary, discard_policy_captur
 MONITOR_STOP_REASONS = ("monitor_done", "monitor_takeover")
 # wall_oss.atom_level_updates = gripper: the last motion of the call's motion list ended with a gripper event.
 MOTIONS_DONE = "motions_done"
-FINISHED_STOP_REASONS = ("max_policy_steps", "episode_ended", "native_budget_exhausted", MOTIONS_DONE,
+FINISHED_STOP_REASONS = ("max_policy_steps", "episode_ended", "native_budget_exhausted", "atom_low_confidence", MOTIONS_DONE,
                          *MONITOR_STOP_REASONS)
 CAMERA_IDS = ("cam_head", "cam_left_wrist", "cam_right_wrist")
 
@@ -443,12 +443,22 @@ def _closed_loop(harness, policy, settings, public, task_id, correlation, task_i
                 break
             try:
                 paths = [capture_path(item) for item in pending]
+                threshold = settings.atom_mc_min_probability if atom else None
+                mc = {}
+                if threshold is not None:
+                    if type(native_remaining) is not int or native_remaining <= 0:
+                        raise ValueError("atom_mc_requires_known_remaining_native_steps")
+                    mc["mc_remaining_steps"] = native_remaining
                 if current is not None:
-                    prediction = policy.infer(paths, public["instruction"], task_instruction, task_levels=current)
+                    prediction = policy.infer(paths, public["instruction"], task_instruction, task_levels=current, **mc)
                 elif atom:
-                    prediction = policy.infer(paths, public["instruction"], task_instruction)
+                    prediction = policy.infer(paths, public["instruction"], task_instruction, **mc)
                 else:
                     prediction = policy.infer(paths, public["instruction"])
+                if threshold is not None:
+                    q = prediction.get("q_l3")
+                    if type(q) not in (int, float) or not 0 <= q <= 1:
+                        raise ValueError("missing_or_invalid_atom_q_l3")
             except Exception as error:
                 stop = _stop_from_bridge(error)
                 break
@@ -457,6 +467,15 @@ def _closed_loop(harness, policy, settings, public, task_id, correlation, task_i
                     discard_policy_capture(item)
                 pending = []
             index = len(inferences)
+            prediction_ref = harness.store.put_artifact(canonical(dict(delegation_id=delegation_id,
+                inference_index=index, policy=policy_identity(settings), instruction=public["instruction"],
+                prediction=prediction)).encode(), "policy_prediction", "application/json", "observer")
+            if threshold is not None and q < threshold:
+                inferences.append(dict(index=index, sim_frame=prediction.get("sim_frame"),
+                                       chunk_length=prediction.get("chunk_length"), q_l3=q, executed_rows=0))
+                final_observation = harness.latest["observation_id"]
+                stop = ("atom_low_confidence", f"Atom L3 probability {q} below {threshold}")
+                break
             limit = min(replan, remaining)
             rows = prediction["actions"][:limit]
             event = None
@@ -472,9 +491,6 @@ def _closed_loop(harness, policy, settings, public, task_id, correlation, task_i
                 memory_frame_ids=prediction.get("memory_frame_ids"),
                 **{key: prediction[key] for key in ("atom_index", "recent_frame_ids", "long_term_frames")
                    if key in prediction}, **({"gripper_event": event} if event is not None else {})))
-            prediction_ref = harness.store.put_artifact(canonical(dict(delegation_id=delegation_id,
-                inference_index=index, policy=policy_identity(settings), instruction=public["instruction"],
-                prediction=prediction)).encode(), "policy_prediction", "application/json", "observer")
             action = dict(schema_version="0.1", **harness.identity, world_kind="observed", type="EEChunkAction",
                 action_id=f"{delegation_id}-chunk-{index:03d}",
                 based_on_observation_id=harness.latest["observation_id"], frame_id=FRAME_ID,

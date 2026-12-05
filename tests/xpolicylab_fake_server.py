@@ -232,4 +232,5 @@ class FakeAtomServer(FakeWallXServer):
         state = dict(version=1, atom_index=atom_index,
                      atom_frame_ids=[f for f in atoms if f in keep or f >= boundary or f == atoms[-1]],
                      recent_frames=ATOM_SHORT_TERM, recent_stride=ATOM_STRIDE)
-        return dict(actions=actions, atom_memory_v1=state, actions_batch=[actions])
+        score = dict(q_l3=0.75) if "atom_mc_v1" in obs else {}
+        return dict(actions=actions, atom_memory_v1=state, actions_batch=[actions], **score)

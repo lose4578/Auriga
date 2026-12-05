@@ -99,6 +99,23 @@ class AtomSessionCheck(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "at_least_33"):
             session.infer(images(0), STATE, STEP, NATIVE)
 
+    def test_mc_requires_native_l3_and_finite_score(self):
+        server, session = self.session()
+        session.add_frames([images(0)["cam_head"]])
+        original = session.client.request
+        for invalid in (None, True, float("nan"), float("inf"), -0.01, 1.01):
+            def malformed(*args, **kwargs):
+                reply = original(*args, **kwargs)
+                reply["payload"]["q_l3"] = invalid
+                return reply
+            session.client.request = malformed
+            with self.assertRaisesRegex(ValueError, "invalid_atom_q_l3"):
+                session.infer(images(0), STATE, STEP, NATIVE, mc_remaining_steps=12)
+        server, delegated_only = self.session(levels="l3")
+        delegated_only.add_frames([images(0)["cam_head"]])
+        with self.assertRaisesRegex(ValueError, "visible_native_l3"):
+            delegated_only.infer(images(0), STATE, STEP, NATIVE, mc_remaining_steps=12)
+
 
 @unittest.skipUnless(HAVE_DEPENDENCIES, "msgpack, msgpack_numpy and websockets are policy-client dependencies")
 class AtomBridgeCheck(unittest.TestCase):
@@ -114,10 +131,14 @@ class AtomBridgeCheck(unittest.TestCase):
                                  ("Atom", "l3_l2"))
                 policy.reset(task_id="classify_objects", context_key="ctx-5")
                 first = write_capture(directory, "first", [images()["cam_head"]])
-                result = policy.infer([first], STEP, NATIVE)
+                result = policy.infer([first], STEP, NATIVE, mc_remaining_steps=300)
+                self.assertEqual(result["q_l3"], 0.75)
+                self.assertEqual(server.observations[-1]["atom_mc_v1"], {"remaining_steps": 300})
                 self.assertEqual((result["sim_frame"], result["chunk_length"]), (0, 32))
                 chunk = write_capture(directory, "chunk", [images(3)["cam_head"]] * 24)
                 result = policy.infer([chunk], STEP, NATIVE)
+                self.assertNotIn("q_l3", result)
+                self.assertNotIn("atom_mc_v1", server.observations[-1])
                 self.assertEqual((result["sim_frame"], result["recent_frame_ids"]), (24, [0, 4, 8, 12, 16, 20]))
                 self.assertEqual(server.errors, [])
                 self.assertEqual(server.observations[-1]["sub_tasks"], [STEP])
