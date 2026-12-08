@@ -477,9 +477,13 @@ class AtomSession:
     """
 
     def __init__(self, client, *, replan_steps=16, instruction_levels="l3_l2", global_task="send",
-                 recent_mode="auto", allow_legacy_server=False):
+                 recent_mode="auto", allow_legacy_server=False, long_term_max=None):
         if type(replan_steps) is not int or not 1 <= replan_steps <= MAX_ADVANCE:
             raise ValueError("replan_steps_must_be_1_to_48")
+        if long_term_max is not None and (type(long_term_max) is not int or not 0 <= long_term_max <= ATOM_LONG_TERM):
+            raise ValueError("atom_long_term_max_must_be_0_to_10:" + str(long_term_max))
+        # wall_oss.atom_long_term_max (explicit recent mode only; None = up to the server capacity, see ``plan``).
+        self.long_term_max = long_term_max
         if instruction_levels not in INSTRUCTION_LEVELS:
             raise ValueError("unsupported_instruction_levels:" + str(instruction_levels))
         if global_task not in GLOBAL_TASK or (global_task == "omit" and instruction_levels != "model_choice"):
@@ -530,6 +534,8 @@ class AtomSession:
         self.new_call = False
         self.continued = False
         self.call_frames = 0
+        self.handback = None        # explicit mode: clock where a continued call handed the robot back (one start)
+        self.step_ticks = None      # explicit mode: simulator ticks per frame id of the latest capture (None: 1)
 
     def reset(self, *, task_id, context_key=None, memory="delegation", episode_key=None):
         if not isinstance(task_id, str) or not task_id:
@@ -550,12 +556,22 @@ class AtomSession:
             self.capacity = int(self.policy_meta.get("capacity", ATOM_LONG_TERM))
         self.task_id, self.episode_key, self.memory_mode, self.inferences = task_id, episode_key, memory, 0
         self.new_call, self.atom_key, self.continued, self.call_frames = True, None, bool(keep), 0
+        # Explicit mode: the last frame of the previous call (its true last frame once the harness has merged the final
+        # chunk's frames with ``add_tail_frames``) is where the policy handed the robot back. If this call delivers a
+        # newer frame before its first inference, the robot moved without the policy and that frame becomes one atom
+        # start (see ``infer``; captures without step_ticks keep the gap rule in ``add_frames``).
+        self.handback = self.clock if keep else None
 
-    def add_frames(self, heads, sim_steps=None, *, history=False):
+    def add_frames(self, heads, sim_steps=None, *, history=False, step_ticks=None):
         """Head frames of executed steps; ``sim_steps`` (native step of each frame) when known.
 
         ``history=True`` marks head-only ring-buffer prefix captures (already-recorded steps <= ``self.last_sim`` are
         skipped rather than treated as new executed frames).
+
+        ``step_ticks`` (explicit mode): simulator ticks per policy/control step of ``sim_steps`` (RoboDojo counts
+        physics ticks, 10 per control step). Frame ids are ``sim_step // step_ticks``, the unit of the server's recent
+        stride; None behaves as 1. With ``step_ticks`` given, a frame whose id is not newer than the latest recorded
+        one is skipped (stale ring frames); without it such frames keep the synthetic renumbering below.
         """
         import numpy as np
 
@@ -564,14 +580,37 @@ class AtomSession:
         if sim_steps is not None and len(sim_steps) != len(heads):
             raise ValueError("capture_sim_steps_length_mismatch")
         explicit = self.effective_recent_mode == "explicit"
+        ticks = None
+        if step_ticks is not None:
+            if isinstance(step_ticks, bool) or int(step_ticks) != step_ticks or int(step_ticks) < 1:
+                raise ValueError("capture_step_ticks_must_be_positive_int")
+            ticks = int(step_ticks)
+            if explicit:
+                self.step_ticks = ticks
         for index, image in enumerate(heads):
             image = np.asarray(image)
             if image.dtype != np.uint8 or image.ndim != 3 or image.shape[2] != 3 or min(image.shape[:2]) <= 0:
                 raise ValueError("frame_image_must_be_uint8_hwc3")
             step = None if sim_steps is None else int(sim_steps[index])
+            # Tick-unit fix (A), commit 0aad5c5. RoboDojo's sim_step counts physics ticks, 10 per control step, while
+            # the continuity test below and plan()'s `now - stride*k` lookup count control steps. In the smoke run of
+            # 2026-12-05 (Auriga abbb13b, Atom server 9a7cbcb, hang_mugs l0 / organize_table l1) every frame was
+            # therefore a gap: the Recent view was empty on 33 of 33 inferences and the long-term list held the 10
+            # frames right before the current one (at sim_step 160 the memory ids were 50..150). The unit test of the
+            # time spaced frames 1 tick apart, so it could not see this. With ids in control steps, replaying the same
+            # sequences gives 15 recent frames at the first inference of a call after actor motion and 4/8/12/15
+            # recent frames inside a call.
+            if explicit and step is not None and ticks is not None:
+                step //= ticks  # simulator ticks -> policy/control steps (the frame id unit)
             first_of_continued_call = self.continued and self.call_frames == 0
             if history and step is not None and self.last_sim is not None and step <= self.last_sim:
                 continue
+            # Tick-unit fix (B), commit 0aad5c5: with step_ticks known, a frame whose id is not newer than the latest
+            # held one is a stale ring frame (the worker and harness rings keep frames the session already holds, e.g.
+            # control steps 57..119 at a call starting after 152 in the unit test); it is skipped. Without step_ticks
+            # (relative sim_steps 0..N-1 of other backends) the synthetic renumbering below is kept unchanged.
+            if explicit and ticks is not None and step is not None and self.clock >= 0 and step <= self.clock:
+                continue  # stale frame (already held or older than the latest): never given a made-up id
             self.call_frames += 1
             if explicit and step is not None:
                 if first_of_continued_call and self.last_sim is not None and step == self.last_sim:
@@ -581,10 +620,19 @@ class AtomSession:
                     self.clock = step
                 elif step > self.clock:
                     if step > self.clock + self.stride:
-                        # Real discontinuity (IK gap without intermediate ring frames): record hand-back frame
-                        # as an earlier atom start and begin a new contiguous segment at real step id.
-                        if self.atom_starts and self.atom_starts[-1] != self.clock:
-                            self.atom_starts.append(self.clock)
+                        # Real discontinuity (no frame on the stride grid in between): begin a new contiguous segment
+                        # at the real step id (the Recent view never bridges it). A gap never creates an atom start
+                        # by itself when the capture carries step_ticks: the hand-back start is added explicitly in
+                        # ``infer``. Evidence (2026-12-05 smoke): with the tick-unit conversion alone, each sparse
+                        # history frame (the harness ring holds one per ~5 control steps) opened a gap and became an
+                        # atom start (hang_mugs second call: ticks 930, 980, 1080 ... 1380); commit 0aad5c5 then
+                        # limited it to the frame the previous call ended on, once per call, which still depended on
+                        # a gap (organize_table third call: no gap, so no hand-back start although the actor moved).
+                        # Captures without step_ticks keep that 0aad5c5 gap rule unchanged.
+                        if ticks is None:
+                            handback, self.handback = self.handback, None
+                            if handback is not None and self.atom_starts and self.atom_starts[-1] < handback:
+                                self.atom_starts.append(handback)
                         self.segment_start = step
                     self.clock = step
                 else:
@@ -612,6 +660,20 @@ class AtomSession:
             self.frames[self.clock] = np.ascontiguousarray(image).copy()
             self.last_sim = step
 
+    def add_tail_frames(self, heads, sim_steps, *, step_ticks):
+        """Head frames of the rows a call executed after its last inference (the final chunk), merged at the call end.
+
+        Explicit mode with ``step_ticks`` only, and only after an inference of the current call; otherwise nothing is
+        recorded (strict/legacy sessions and captures without step_ticks behave exactly as before). Returns the number
+        of new frames.
+        """
+        if (self.effective_recent_mode != "explicit" or step_ticks is None or sim_steps is None
+                or self.task_id is None or self.inferences == 0):
+            return 0
+        before = self.clock
+        self.add_frames(heads, sim_steps, step_ticks=step_ticks)
+        return sum(1 for clock in self.frames if clock > before)
+
     def _levels(self, instruction, task_instruction, task_levels):
         if self.instruction_levels == "model_choice":
             return chosen_task_levels(task_levels)
@@ -635,7 +697,21 @@ class AtomSession:
             recent.reverse()
             boundary = recent[0] if recent else now
             earlier = [c for c in self.atom_starts[:-1] if c < boundary]
-            shown = earlier[-self.capacity:]
+            if self.long_term_max is None:
+                shown = earlier[-self.capacity:]
+            else:
+                # wall_oss.atom_long_term_max: at most this many long-term frames (earlier atom starts and hand-back
+                # frames), the most recent ones; the current atom start (``current``) and the Recent view are not
+                # counted and always sent. Evidence (2026-12-05, 180-case benchmark in which only the Atom policy moves
+                # the arms, harness 0c08a93 vs the previous harness): 70/180 solved vs 79 and 80, with equal grasp
+                # rates; the loss came after the grasp, in later calls of an episode. In 13.4% of later calls (40/298)
+                # the arm told to move travelled < 3 cm in the first 32 policy steps (4.8% and 2.1% in the two
+                # previous-harness runs), and within the 0c08a93 run that rate rose with the long-term frames sent at
+                # the call start: 1 frame 2.9%, 2-3 frames 11%, 4 or more 27.6%. This client sends every earlier atom
+                # start plus hand-back frames up to the server capacity (10); the previous client effectively sent
+                # about 3. The cap bounds that number without changing which frames are eligible.
+                limit = min(self.capacity, self.long_term_max)
+                shown = earlier[max(0, len(earlier) - limit):] if limit > 0 else []
             return (now, [(c, c) for c in recent], [(c, c) for c in shown], (current, current))
         count = min(self.short_term, (now - start) // self.stride)
         recent = [now - self.stride * k for k in range(count, 0, -1)]
@@ -675,6 +751,17 @@ class AtomSession:
         if omit and not sub_tasks and atom is None:
             raise ValueError("atom_omit_global_task_requires_a_sub_task_or_atom_task")
         key = task_levels.get("atom_key") if isinstance(task_levels, dict) else None
+        if self.new_call and self.handback is not None and self.step_ticks is not None:
+            # Explicit hand-back start (explicit mode, captures with step_ticks). The call's frames delivered before
+            # its first inference include one newer than the frame the previous call ended on: the robot moved without
+            # the policy, so that last frame starts one atom (the actor's own motion). Nothing is added when the call
+            # starts on that same frame. Evidence (2026-12-05 smoke, organize_table l1): the final chunk's frames never
+            # reached the session, so the third call began with 11 recent frames instead of 15 (control steps 228 and
+            # 232 missing) and the gap-based rule of 0aad5c5 recorded no hand-back start although the actor had moved.
+            # With the final chunk merged at the call end (``add_tail_frames``) the session knows the true last frame.
+            handback, self.handback = self.handback, None
+            if self.clock > handback and self.atom_starts and self.atom_starts[-1] < handback:
+                self.atom_starts.append(handback)
         if self.new_call or (key is not None and key != self.atom_key):
             if not self.atom_starts or self.atom_starts[-1] != self.clock:
                 self.atom_starts.append(self.clock)
@@ -723,15 +810,32 @@ class AtomSession:
         if omit:
             # What the model read: no L3 (the native text travelled only as the request's instruction).
             levels.update(l3=None, global_task_omitted=True, instruction_sent=global_task)
+        # Explicit mode: frame ids (sim_frame, recent_frame_ids, long_term_frames) are in units of step_ticks
+        # simulator ticks; multiply by it to get the simulator step. Reported since commit 0aad5c5 so that recorded
+        # inferences can be audited (before it, recorded ids were ticks while the server stride was control steps).
+        ticks = dict(step_ticks=self.step_ticks or 1) if self.effective_recent_mode == "explicit" else {}
+        # wall_oss.atom_long_term_max set: the cap applied to this request (None in strict mode, where it is unused).
+        cap = dict(long_term_max=self.effective_long_term_max()) if self.long_term_max is not None else {}
         return dict(actions=rows, chunk_length=len(rows), sim_frame=now, inference_seconds=elapsed,
                     memory_frame_ids=list(ids), recent_frame_ids=[i for i, _ in recent], atom_index=self.atom_index,
                     long_term_frames=[c for _, c in long_term], episode_continued=self.continued,
-                    recent_mode=self.effective_recent_mode, task_levels=levels)
+                    recent_mode=self.effective_recent_mode, task_levels=levels, **ticks, **cap)
+
+    def effective_long_term_max(self):
+        """The long-term frame cap in force: min(wall_oss.atom_long_term_max, server capacity) in explicit mode; None
+        when no cap is set or in strict mode (the cap applies to the explicit mode only)."""
+        if self.long_term_max is None or self.effective_recent_mode != "explicit":
+            return None
+        return min(self.capacity, self.long_term_max)
 
 
 # --------------------------------------------------------------------------- stdio bridge
-def load_capture(path):
-    """Read one worker capture npz: head frames and (for full captures) the final three-camera RGB + EE state."""
+def load_capture(path, *, with_step_ticks=False):
+    """Read one worker capture npz: head frames and (for full captures) the final three-camera RGB + EE state.
+
+    ``with_step_ticks=True`` appends the capture's ``step_ticks`` (simulator ticks per control step; None when the
+    capture does not carry it) to the returned tuple.
+    """
     import numpy as np
 
     with np.load(path, allow_pickle=False) as data:
@@ -740,6 +844,9 @@ def load_capture(path):
         images = {camera: data["final_" + camera] for camera in POLICY_CAMERAS} if has_final else None
         state = {key: data["state_" + key] for key in STATE_KEYS} if has_final else None
         sim_steps = [int(step) for step in data["sim_steps"]] if "sim_steps" in data.files else None
+        step_ticks = int(data["step_ticks"]) if "step_ticks" in data.files else None
+    if with_step_ticks:
+        return heads, images, state, sim_steps, step_ticks
     return heads, images, state, sim_steps
 
 
@@ -754,10 +861,12 @@ def serve(session, client, lines, emit):
         elif operation == "infer":
             images = state = None
             for path in request["capture_paths"]:
-                heads, cap_images, cap_state, sim_steps = load_capture(path)
+                # step_ticks travels with every capture (commit 0aad5c5): without it the session compared tick ids
+                # with a control-step stride (2026-12-05 smoke: Recent view empty on 33 of 33 inferences).
+                heads, cap_images, cap_state, sim_steps, step_ticks = load_capture(path, with_step_ticks=True)
                 is_history = cap_images is None or cap_state is None
                 if isinstance(session, AtomSession):
-                    session.add_frames(heads, sim_steps, history=is_history)
+                    session.add_frames(heads, sim_steps, history=is_history, step_ticks=step_ticks)
                 else:
                     session.add_frames(heads, sim_steps)
                 if not is_history:
@@ -767,6 +876,22 @@ def serve(session, client, lines, emit):
             emit(dict(status="inference_completed", **session.infer(images, state, request["instruction"],
                                                                      request.get("task_instruction"),
                                                                      request.get("task_levels"))))
+        elif operation == "tail_frames":
+            # Call end (Atom, explicit mode): merge the head frames of the final chunk, whose capture is otherwise
+            # discarded, so the next call finds now - 4, now - 8, ... and the true hand-back frame. Best effort: a
+            # failure is reported in the reply and never ends the bridge.
+            added, error = 0, None
+            try:
+                if isinstance(session, AtomSession) and session.effective_recent_mode == "explicit":
+                    for path in request["capture_paths"]:
+                        heads, _, _, sim_steps, step_ticks = load_capture(path, with_step_ticks=True)
+                        added += session.add_tail_frames(heads, sim_steps, step_ticks=step_ticks)
+            except Exception as failure:
+                error = f"{type(failure).__name__}: {failure}"[:300]
+            reply = dict(status="tail_frames_added", added=added, last_frame=getattr(session, "clock", None))
+            if error is not None:
+                reply["error"] = error
+            emit(reply)
         elif operation == "close":
             emit(dict(status="closed"))
             return
@@ -793,6 +918,9 @@ def main(argv=None):
     parser.add_argument("--atom-recent-mode", choices=ATOM_RECENT_MODES, default="auto",
                         help="atom adapter: 'explicit' requires explicit_recent_v1 capability, 'auto' uses explicit "
                              "when advertised else strict, 'strict' forces legacy strict mode")
+    parser.add_argument("--atom-long-term-max", type=int, default=None,
+                        help="atom adapter, explicit recent mode: send at most this many long-term memory frames (0..10, "
+                             "the most recent ones; the current atom start is always sent); default: the server capacity")
     parser.add_argument("--allow-legacy-server", action="store_true", default=False,
                         help="allow running against legacy servers missing v2 hello_ack capabilities")
     parser.add_argument("--stdio", action="store_true", required=True)
@@ -811,10 +939,14 @@ def main(argv=None):
         if args.adapter == "atom":
             session = AtomSession(client, replan_steps=args.replan_steps, instruction_levels=args.instruction_levels,
                                   global_task=args.atom_global_task, recent_mode=args.atom_recent_mode,
-                                  allow_legacy_server=args.allow_legacy_server)
+                                  allow_legacy_server=args.allow_legacy_server, long_term_max=args.atom_long_term_max)
             extra = dict(instruction_levels=args.instruction_levels, recent_mode=session.effective_recent_mode)
             if args.atom_global_task != "send":
                 extra["atom_global_task"] = args.atom_global_task
+            if args.atom_long_term_max is not None:
+                # Only when set, so the default ready line stays unchanged: the requested cap and the one in force.
+                extra.update(atom_long_term_max=args.atom_long_term_max,
+                             long_term_max=session.effective_long_term_max())
         else:
             session = WallXSession(client, replan_steps=args.replan_steps, memory_capacity=args.memory_capacity)
             extra = {}

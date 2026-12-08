@@ -108,7 +108,10 @@ def supervised(gate):
 def tool_description(gate, call_budget=2000, monitor_every=64, monitor_streak=1, call_fraction=0.8,
                      atom=(32, "episode", "fixed", "send", "every")):
     """``atom`` = (policy steps between supervisor checks of a call with an Atom Task, wall_oss.atom_memory,
-    wall_oss.atom_level_updates[, wall_oss.atom_global_task[, wall_oss.atom_l1_use]]); used by the Atom gates only."""
+    wall_oss.atom_level_updates[, wall_oss.atom_global_task[, wall_oss.atom_l1_use[,
+    wall_oss.atom_l1_post_close_steps[, wall_oss.atom_per_call_omit[, wall_oss.atom_l1_min_motions[,
+    wall_oss.atom_l1_hold_steps]]]]]]); used by the Atom gates only (atom_per_call_omit changes the input schema and
+    field help only, see ``field_help``)."""
     if gate == "pickplace_v9":
         return pickplace_v9(call_budget, monitor_every, monitor_streak, call_fraction)
     if gate == atom_delegation_gate.GATE:
@@ -121,7 +124,10 @@ def tool_description(gate, call_budget=2000, monitor_every=64, monitor_streak=1,
         # Every call at this gate sends an Atom Task, so the supervisor cadence is the Atom Task cadence.
         return atom_delegation_gate.tool_description_l1(call_budget, atom[0], monitor_streak, call_fraction, atom[1],
                                                         atom[3] if len(atom) > 3 else "send",
-                                                        atom[4] if len(atom) > 4 else "every", atom[2])
+                                                        atom[4] if len(atom) > 4 else "every", atom[2],
+                                                        atom[5] if len(atom) > 5 else 0,
+                                                        atom[7] if len(atom) > 7 else 1,
+                                                        atom[8] if len(atom) > 8 else 0)
     return MECHANISM
 
 
@@ -164,41 +170,86 @@ def motions_only(gate):
     return gate == atom_delegation_gate.GATE_L1
 
 
-def field_help(gate, updates="fixed"):
+def field_help(gate, updates="fixed", per_call_omit=True, min_motions=1, hold=0):
     """Gate-specific overrides of robot_policy_delegate field help (empty for none). ``updates``:
-    wall_oss.atom_level_updates (gate atom_l1_v1 with 'gripper' describes the motion list)."""
+    wall_oss.atom_level_updates (gate atom_l1_v1 with 'gripper' describes the motion list); ``per_call_omit``:
+    wall_oss.atom_per_call_omit (false drops the omit_global_task help at gate atom_l1_v1); ``min_motions``:
+    wall_oss.atom_l1_min_motions (2: next_motions is required); ``hold``: wall_oss.atom_l1_hold_steps (> 0: it may hold
+    a hold item)."""
     if gate == atom_delegation_gate.GATE:
         return dict(atom_delegation_gate.FIELD_HELP)
     if gate == atom_delegation_gate.GATE_L3L2:
         return dict(atom_delegation_gate.FIELD_HELP_L3L2)
     if gate == atom_delegation_gate.GATE_L1:
-        return dict(atom_delegation_gate.FIELD_HELP_L1_GRIPPER if updates == "gripper"
-                    else atom_delegation_gate.FIELD_HELP_L1)
+        if updates == "gripper" and min_motions == 2:
+            help_l1 = dict(atom_delegation_gate.FIELD_HELP_L1_GRIPPER_MIN2 if hold
+                           else atom_delegation_gate.FIELD_HELP_L1_GRIPPER_MIN2_NO_HOLD)
+        else:
+            help_l1 = dict(atom_delegation_gate.FIELD_HELP_L1_GRIPPER if updates == "gripper"
+                           else atom_delegation_gate.FIELD_HELP_L1)
+        if not per_call_omit:
+            help_l1.pop("omit_global_task", None)
+        return help_l1
     return dict(PICKPLACE_V9_FIELD_HELP) if gate == "pickplace_v9" else {}
 
 
-def examples(gate, updates="fixed"):
+def examples(gate, updates="fixed", min_motions=1, hold=0):
     if gate == atom_delegation_gate.GATE:
         return [dict(item) for item in atom_delegation_gate.EXAMPLES]
     if gate == atom_delegation_gate.GATE_L3L2:
         return [dict(item) for item in atom_delegation_gate.EXAMPLES_L3L2]
     if gate == atom_delegation_gate.GATE_L1:
+        if updates == "gripper" and min_motions == 2 and hold:
+            # wall_oss.atom_l1_hold_steps > 0: a second example shows a grasp followed by a hold item.
+            return [dict(item) for item in atom_delegation_gate.EXAMPLES_L1_GRIPPER_MIN2]
         return [dict(item) for item in (atom_delegation_gate.EXAMPLES_L1_GRIPPER if updates == "gripper"
                                         else atom_delegation_gate.EXAMPLES_L1)]
     return [dict(item) for item in PICKPLACE_V9_EXAMPLES] if gate == "pickplace_v9" else None
 
 
+def _atom_l1_gripper(settings):
+    """Gate atom_l1_v1 with adapter atom and atom_level_updates gripper; a missing attribute counts as another mode."""
+    return (getattr(settings, "adapter", None) == "atom"
+            and getattr(settings, "gate", None) == atom_delegation_gate.GATE_L1
+            and getattr(settings, "atom_level_updates", None) == "gripper")
+
+
+def replan_steps(settings):
+    """Policy rows executed per inference: wall_oss.replan_steps, or when it is None (automatic) 24 at gate atom_l1_v1
+    with adapter atom and atom_level_updates gripper and 16 otherwise."""
+    value = getattr(settings, "replan_steps", None)
+    if value is not None:
+        return value
+    return 24 if _atom_l1_gripper(settings) else 16
+
+
+def atom_l1_monitor_every_chunks(settings):
+    """Supervisor cadence (chunks) of a call that sends an Atom Task: wall_oss.atom_l1_monitor_every_chunks, or when it
+    is None (automatic) 1 at gate atom_l1_v1 with adapter atom and atom_level_updates gripper and 2 otherwise."""
+    value = getattr(settings, "atom_l1_monitor_every_chunks", 2)
+    if value is not None:
+        return value
+    return 1 if _atom_l1_gripper(settings) else 2
+
+
 def monitor_steps(settings):
     """Policy steps between two supervisor checks."""
-    return settings.monitor_every_chunks * settings.replan_steps
+    return settings.monitor_every_chunks * replan_steps(settings)
 
 
 def atom_settings(settings):
     """(policy steps between supervisor checks of a call with an Atom Task, atom memory mode, atom level updates,
-    atom global task, atom l1 use) for the Atom gates."""
-    return (getattr(settings, "atom_l1_monitor_every_chunks", 2) * settings.replan_steps,
+    atom global task, atom l1 use, atom l1 post-close steps, atom per-call omit, atom l1 min motions, policy steps of a
+    hold item) for the Atom gates. Outside atom_level_updates = gripper the min motions and hold steps passed are 1 and
+    0 (the texts of a single motion): there the config keeps them at their gripper defaults (2 and 24)."""
+    gripper = (motions_only(getattr(settings, "gate", None))
+               and getattr(settings, "atom_level_updates", "fixed") == "gripper")
+    return (atom_l1_monitor_every_chunks(settings) * replan_steps(settings),
             getattr(settings, "atom_memory", "delegation"), getattr(settings, "atom_level_updates", "fixed"),
-            getattr(settings, "atom_global_task", "send"), getattr(settings, "atom_l1_use", "every"))
+            getattr(settings, "atom_global_task", "send"), getattr(settings, "atom_l1_use", "every"),
+            getattr(settings, "atom_l1_post_close_steps", 0), getattr(settings, "atom_per_call_omit", True),
+            getattr(settings, "atom_l1_min_motions", 1) if gripper else 1,
+            getattr(settings, "atom_l1_hold_steps", 0) if gripper else 0)
 
 
 def developer_instructions(config):
@@ -217,9 +268,10 @@ def developer_instructions(config):
                                                         settings.monitor_takeover_consecutive,
                                                         settings.call_budget_fraction, atom_settings(settings)[1])
     if settings.gate == atom_delegation_gate.GATE_L1:
-        every, memory, updates, global_task, use = atom_settings(settings)
+        every, memory, updates, global_task, use, post_close, _, min_motions, hold = atom_settings(settings)
         return atom_delegation_gate.developer_text_l1(published_budget(settings), every,
                                                       settings.monitor_takeover_consecutive,
-                                                      settings.call_budget_fraction, memory, global_task, use, updates)
+                                                      settings.call_budget_fraction, memory, global_task, use, updates,
+                                                      post_close, min_motions, hold)
     return developer_pickplace_v9(published_budget(settings), monitor_steps(settings),
                                   settings.monitor_takeover_consecutive, settings.call_budget_fraction)

@@ -31,7 +31,7 @@ class XPolicyLabProcessPolicy:
     def __init__(self, server_url, *, python=None, timeout_s=60.0, replan_steps=16, log_path,
                  evaluation_id="auriga", trial_id="auriga-delegation", start=True, adapter="wallx",
                  instruction_levels="l3_l2", atom_global_task="send", atom_recent_mode="auto",
-                 allow_legacy_server=False):
+                 allow_legacy_server=False, atom_long_term_max=None):
         if not isinstance(server_url, str) or not server_url.startswith(("ws://", "wss://")):
             raise ValueError("wall_oss_server_url_requires_websocket_url")
         if adapter not in ("wallx", "atom"):
@@ -42,6 +42,10 @@ class XPolicyLabProcessPolicy:
             raise ValueError("unsupported_atom_recent_mode")
         self.adapter, self.instruction_levels, self.atom_global_task = adapter, instruction_levels, atom_global_task
         self.atom_recent_mode, self.allow_legacy_server = atom_recent_mode, bool(allow_legacy_server)
+        if atom_long_term_max is not None and (type(atom_long_term_max) is not int or not 0 <= atom_long_term_max <= 10
+                                               or adapter != "atom"):
+            raise ValueError("atom_long_term_max_requires_adapter_atom_and_0_to_10")
+        self.atom_long_term_max = atom_long_term_max
         if isinstance(timeout_s, bool) or not isinstance(timeout_s, (int, float)) or not math.isfinite(timeout_s) or timeout_s <= 0:
             raise ValueError("policy_timeout_must_be_positive_and_finite")
         self.server_url, self.timeout_s, self.replan_steps = server_url, float(timeout_s), replan_steps
@@ -71,6 +75,9 @@ class XPolicyLabProcessPolicy:
                 command += ["--atom-global-task", "omit"]
             if self.atom_recent_mode != "auto":
                 command += ["--atom-recent-mode", self.atom_recent_mode]
+            if self.atom_long_term_max is not None:
+                # Only when set (wall_oss.atom_long_term_max), so the default command line stays unchanged.
+                command += ["--atom-long-term-max", str(self.atom_long_term_max)]
             if self.allow_legacy_server:
                 command += ["--allow-legacy-server"]
         self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log,
@@ -144,6 +151,16 @@ class XPolicyLabProcessPolicy:
         if task_levels is not None:
             request["task_levels"] = task_levels
         return self._exchange(request, "inference_completed", self.timeout_s + 10)
+
+    def add_tail_frames(self, capture_paths):
+        """Atom, explicit recent mode only: at the end of a call, hand the final chunk's capture (executed after the last
+        inference) to the client so its head frames join the episode's frame table. Returns the client's reply
+        (``added``, ``last_frame``, optional ``error``), or None without any exchange when it does not apply (another
+        adapter or recent mode, or no running client)."""
+        if self.adapter != "atom" or not self.alive or (self.metadata or {}).get("recent_mode") != "explicit":
+            return None
+        request = dict(op="tail_frames", capture_paths=[str(path) for path in capture_paths])
+        return self._exchange(request, "tail_frames_added", self.timeout_s + 10)
 
     def close(self):
         process, self.process = self.process, None

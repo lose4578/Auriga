@@ -23,7 +23,8 @@ class ConfigCheck(unittest.TestCase):
     def test_combinations(self):
         settings = Config.from_dict(dict(wall_oss=L1)).wall_oss
         self.assertEqual((settings.gate, settings.instruction_levels, settings.atom_l1_monitor_every_chunks),
-                         ("atom_l1_v1", "model_choice", 2))
+                         ("atom_l1_v1", "model_choice", None))
+        self.assertEqual(delegation_gate.atom_l1_monitor_every_chunks(settings), 2)
         Config.from_dict(dict(wall_oss=dict(L1, atom_memory="episode")))
         for bad in (dict(L1, instruction_levels="l3_l2"), dict(L1, instruction_levels="l3"), dict(L1, adapter="wallx"),
                     dict(L1, atom_level_updates="supervisor")):

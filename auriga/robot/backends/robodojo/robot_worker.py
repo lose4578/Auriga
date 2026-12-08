@@ -615,13 +615,23 @@ class RoboDojoAdapter:
     def policy_observation(self):
         """Read-only capture of an external policy's inputs at the current step (plus recent IK head frames)."""
         from auriga.robot.motion.ee_chunk_motion import PolicyCaptureWriter
-        writer = PolicyCaptureWriter(self.directory / "policy_captures")
+        # control_step counts physics ticks (native_step_ticks per action); the capture carries that tick size.
+        writer = PolicyCaptureWriter(self.directory / "policy_captures", step_ticks=self.native_step_ticks)
         current_step = int(self.control_step)
-        for buffered_step, head_rgb in getattr(self, "_ik_head_ring", ()):
+        ring = getattr(self, "_ik_head_ring", None)
+        for buffered_step, head_rgb in ring or ():
             if buffered_step < current_step:
                 writer.add_head(buffered_step, head_rgb)
         writer.add(current_step, self.native_policy_observation())
-        return dict(writer.write(), step_domain="adapter_control_step", physics_advanced=False)
+        capture = writer.write()
+        # Ring frames are handed over once (2026-12-07): this capture is taken only at a delegation call start, and the
+        # ring used to be kept, so every later call received again frames from before earlier calls (observed by
+        # differential execution of the harness versions before and after the ring on identical inputs). The worker
+        # does not know the policy's recent mode; in strict mode the caller cuts these frames from the capture (see
+        # the call start in delegation._closed_loop for the evidence).
+        if ring is not None:
+            ring.clear()
+        return dict(capture, step_domain="adapter_control_step", physics_advanced=False)
 
     def _hold(self):
         # Native execution is synchronous: once it returns there are no queued
