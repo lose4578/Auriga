@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "features": {"wall_oss": true},
+  "wall_oss": {
+    "adapter": "atom",
+    "server_url": "ws://127.0.0.1:19877",
+    "replan_steps": 16,
+    "atom_mc_prompt": "l2_only",
+    "atom_mc_min_probability": 0.0
+  }
+}

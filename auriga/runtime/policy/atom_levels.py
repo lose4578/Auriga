@@ -65,11 +65,13 @@ def item_ends(item):
     return {side: item[name] for side, name in zip(("left", "right"), END_FIELDS)}
 
 
-def normalize_next_motions(value, present=lambda text: text):
+def normalize_next_motions(value, present=lambda text: text, holds=False):
     """wall_oss.atom_level_updates = gripper: the motions that follow the first one in a call, in order, as a list of
     {left_arm_motion, right_arm_motion, left_arm_ends_on, right_arm_ends_on} (texts stripped, None when absent). At most
     MAX_NEXT_MOTIONS items, each with at least one active arm motion (both arms cannot be absent / 'Keep still') and
-    both declared end events; every text is checked like the first motion's fields."""
+    both declared end events; every text is checked like the first motion's fields. ``holds``
+    (wall_oss.atom_l1_hold_steps > 0): an item may also give no active arm motion at all, a hold item (both arms keep
+    still, both end events none; see ``is_hold``)."""
     if value is None:
         return []
     if not isinstance(value, list):
@@ -81,11 +83,11 @@ def normalize_next_motions(value, present=lambda text: text):
         if not isinstance(item, dict) or not set(item) <= set(ARM_FIELDS + END_FIELDS):
             raise ValueError(f"invalid_next_motions[{index}]: expected an object with left_arm_motion and/or "
                              "right_arm_motion, left_arm_ends_on and right_arm_ends_on")
-        if all(item.get(name) is None for name in ARM_FIELDS):
+        if not holds and all(item.get(name) is None for name in ARM_FIELDS):
             raise ValueError(f"invalid_next_motions[{index}]: give left_arm_motion and/or right_arm_motion")
         try:
             levels = normalize({name: item.get(name) for name in ARM_FIELDS}, present)
-            if all(v is None for v in item_atom(levels).values()):
+            if not holds and all(v is None for v in item_atom(levels).values()):
                 raise ValueError("give at least one active arm motion (both arms cannot be Keep still)")
             ends = normalize_ends(dict(item, **levels))
         except ValueError as error:
@@ -98,6 +100,29 @@ def item_atom(item):
     """The Atom Task {left, right} (None = Keep still) of one motion item {left_arm_motion, right_arm_motion}."""
     return {side: (None if item.get(f"{side}_arm_motion") is None or _is_still(item[f"{side}_arm_motion"])
                    else item[f"{side}_arm_motion"]) for side in ("left", "right")}
+
+
+# Restores the earlier harness's (0a55aaf) minimum motions per call and hold items as diagnostic options. Evidence: on the
+# 60-case pick/place set the earlier harness scored 39-40/60 and the current one 28-36/60 under all config variants; the
+# options are re-added to test whether the call structure explains the gap.
+def is_hold(item):
+    """wall_oss.atom_l1_hold_steps > 0: whether a normalised next_motions item is a hold item, in which both arms keep
+    still (no arm motion, or 'Keep still'; normalize_ends makes both end events none). The policy is told 'Keep still'
+    for both arms; the item ends after wall_oss.atom_l1_hold_steps executed steps."""
+    return all(value is None for value in item_atom(item).values())
+
+
+def min_motions_error(motions, minimum, holds=True):
+    """The admission error of a call with fewer than ``minimum`` motion items (wall_oss.atom_l1_min_motions), else None.
+    ``holds`` (wall_oss.atom_l1_hold_steps > 0): the error also names the hold item."""
+    if motions >= minimum:
+        return None
+    error = ("next_motions_required: every call gives at least two consecutive motions; add the motion that follows the "
+             "first one in next_motions")
+    if holds:
+        error += (", or, when nothing follows it within this call, a hold item (no left_arm_motion or right_arm_motion, "
+                  "left_arm_ends_on and right_arm_ends_on none)")
+    return error
 
 
 def has_atom(levels):

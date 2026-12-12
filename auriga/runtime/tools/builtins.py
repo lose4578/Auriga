@@ -130,9 +130,9 @@ def create_registry(extra_specs=(), *, runtime=None):
     if any(observe3d):
         observe3d = (*observe3d, obs3d_action_overlay(runtime))
     pose_skill = pose_skill_enabled(runtime)
-    config = getattr(runtime, 'config', None)
     # 兼容仅传入 Config 的校验调用（如 gateway cli.py 检查 disabled_tools），从 runtime.config 或 runtime 读取环境配置。
     backend_config = getattr(runtime, 'config', runtime)
+    config = backend_config
     environment = getattr(getattr(backend_config, 'backend', None), 'environment', None)
     from ..backends import get_adapter
     adapter = get_adapter(environment)
@@ -159,6 +159,30 @@ def create_registry(extra_specs=(), *, runtime=None):
                    else public_definitions(pose_skill=pose_skill, wall_oss_gate=gate, wall_oss_call_budget=budget,
                                            wall_oss_monitor=monitor, wall_oss_atom=atom, episode_memory=episode_memory,
                                            per_robot_frames=per_robot_frames))}
+    if getattr(getattr(config, 'wall_oss', None), 'atom_mc_judge_only', False):
+        from ...cortex.context.delegation_gate import CHUNK_JUDGE_GUIDANCE
+        definitions['robot_policy_delegate']['description'] = CHUNK_JUDGE_GUIDANCE
+    from ..policy.l2_handoff import L2HandoffLock
+    if L2HandoffLock.enabled(getattr(config, 'wall_oss', None)):
+        from ...cortex.context.delegation_gate import L2_ID_GUIDANCE, level_fields
+        from ..policy.atom_levels import MAX_CHARS
+        plan = definitions['task_plan']
+        plan['description'] += ' ' + L2_ID_GUIDANCE
+        plan['inputSchema']['properties']['l2_subtasks'] = dict(type='array', minItems=1, uniqueItems=True,
+            items=dict(type='string', minLength=1, maxLength=MAX_CHARS),
+            description="Distinct goals in plan order. Register once on submit or update; IDs persist across replans.")
+        delegate = definitions['robot_policy_delegate']
+        delegate['description'] += ' ' + L2_ID_GUIDANCE
+        schema = delegate['inputSchema']
+        field = 'sub_task' if level_fields(config.wall_oss.gate) else 'instruction'
+        schema['required'] = [k for k in schema['required'] if k != field] + ['l2_id']
+        schema['properties']['l2_id'] = dict(type='string', pattern='^L2-[1-9][0-9]*$',
+            description="Stable ID returned by task_plan. Atom receives the goal registered for this ID.")
+        if field in schema['properties']:
+            schema['properties'][field]['description'] = "Optional exact registered goal. Omit when passing l2_id."
+        for example in schema.get('examples', []):
+            example.pop(field, None)
+            example['l2_id'] = 'L2-1'
     effects = dict(robot_action=action_effect, robot_wait='physical', robot_policy_step='physical',
         robot_policy_delegate='physical',
         program_run='physical', task_plan=plan_effect, operation_memory=memory_effect,

@@ -61,6 +61,7 @@ class EEChunkWorkerCheck(unittest.TestCase):
         adapter = object.__new__(RoboDojoAdapter)
         adapter.np, adapter.control_hz, adapter.directory = np, 25, Path(directory)
         adapter.control_step = adapter.evaluator_actions = 0
+        adapter.native_step_ticks = 10
         adapter.versions, adapter.observation_profile = {}, "rgb_proprio_calibrated_v1"
         adapter.goals = adapter.last_dispatched_goals = {"left": 1., "right": 1.}
         arms = [FakeArm("left"), FakeArm("right")]
@@ -120,7 +121,7 @@ class EEChunkWorkerCheck(unittest.TestCase):
             self.assertEqual((capture["frames"], capture["final_sim_step"]), (4, 40))
             with np.load(capture["path"]) as data:
                 self.assertEqual(data["head"].shape, (4, 4, 5, 3))
-                self.assertEqual(sorted(data.files), sorted(["head", "sim_steps", "final_cam_head", "final_cam_left_wrist",
+                self.assertEqual(sorted(data.files), sorted(["head", "sim_steps", "step_ticks", "final_cam_head", "final_cam_left_wrist",
                     "final_cam_right_wrist", "state_left_ee_pose", "state_right_ee_pose", "state_left_ee_joint_state",
                     "state_right_ee_joint_state"]))
             self.assertEqual(adapter.goals, {"left": 1.0, "right": 0.5})
@@ -170,7 +171,9 @@ class EEChunkWorkerCheck(unittest.TestCase):
             capture = adapter.policy_observation()
             self.assertEqual((capture["frames"], capture["final_sim_step"], capture["physics_advanced"]), (1, 0, False))
             self.assertEqual(self.native_calls, [])
+            self.assertEqual(capture["step_ticks"], 10)
             with np.load(capture["path"]) as data:
+                self.assertEqual(int(data["step_ticks"]), 10)
                 self.assertNotIn("hidden_object_pose", data.files)
                 self.assertFalse(any("depth" in name for name in data.files))
 

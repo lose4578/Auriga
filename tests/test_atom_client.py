@@ -85,6 +85,17 @@ class AtomSessionCheck(unittest.TestCase):
         # Only the atom frame and the short-term window stay buffered.
         self.assertEqual(min(f for f in session.frames if f > 0), 13)
 
+    def test_chunk_score_uses_the_same_l3_l2_and_l1_as_the_candidate(self):
+        server, session = self.session(levels="model_choice")
+        levels = dict(global_task=NATIVE, sub_task=STEP, atom={"left": "Grasp the object.", "right": None})
+        session.add_frames([images(0)["cam_head"]])
+        result = session.infer(images(0), STATE, STEP, NATIVE, levels, mc_remaining_steps=200, mc_prompt="as_sent")
+        self.assertEqual(result["q_l2"], 0.75)
+        obs = server.observations[-1]
+        self.assertEqual((obs["instruction"], obs["sub_tasks"], obs["atom_task"]["left"]),
+                         (NATIVE, [STEP], "Grasp the object."))
+        self.assertEqual(obs["atom_l2_mc_v1"], {"remaining_steps": 200, "prompt": "as_sent"})
+
     def test_l3_mode_and_native_delegation_send_no_subtask(self):
         server, session = self.session(levels="l3")
         session.add_frames([images(0)["cam_head"]])
@@ -98,6 +109,37 @@ class AtomSessionCheck(unittest.TestCase):
         session.add_frames([images(0)["cam_head"]])
         with self.assertRaisesRegex(ValueError, "at_least_33"):
             session.infer(images(0), STATE, STEP, NATIVE)
+
+    def test_mc_requires_current_l2_and_finite_score(self):
+        server, session = self.session()
+        session.add_frames([images(0)["cam_head"]])
+        original = session.client.request
+        for invalid in (None, True, float("nan"), float("inf"), -0.01, 1.01):
+            def malformed(*args, **kwargs):
+                reply = original(*args, **kwargs)
+                reply["payload"]["q_l2"] = invalid
+                return reply
+            session.client.request = malformed
+            with self.assertRaisesRegex(ValueError, "invalid_atom_q_l2"):
+                session.infer(images(0), STATE, STEP, NATIVE, mc_remaining_steps=12)
+        server, delegated_only = self.session(levels="l3")
+        delegated_only.add_frames([images(0)["cam_head"]])
+        with self.assertRaisesRegex(ValueError, "requires_current_subtask"):
+            delegated_only.infer(images(0), STATE, STEP, NATIVE, mc_remaining_steps=12)
+        for native in (NATIVE, None, "  "):
+            with self.subTest(native=native), self.assertRaisesRegex(ValueError, "requires_current_subtask"):
+                session.infer(images(0), STATE, NATIVE, native, mc_remaining_steps=12)
+
+    def test_scored_model_choice_uses_explicit_subtask(self):
+        server, session = self.session(levels="model_choice")
+        session.add_frames([images(0)["cam_head"]])
+        levels = dict(sub_task=STEP)
+        prediction = session.infer(images(0), STATE, "rendered task", None, levels, mc_remaining_steps=12)
+        obs = server.observations[-1]
+        self.assertEqual((obs["instruction"], obs["sub_tasks"], obs["omit_global_task"]), (STEP, [STEP], True))
+        self.assertEqual(prediction["task_levels"]["l3"], None)
+        with self.assertRaisesRegex(ValueError, "l2_only_prompt"):
+            session.infer(images(0), STATE, STEP, NATIVE, dict(levels, atom={"left": "hold"}), mc_remaining_steps=12)
 
 
 @unittest.skipUnless(HAVE_DEPENDENCIES, "msgpack, msgpack_numpy and websockets are policy-client dependencies")
@@ -114,10 +156,17 @@ class AtomBridgeCheck(unittest.TestCase):
                                  ("Atom", "l3_l2"))
                 policy.reset(task_id="classify_objects", context_key="ctx-5")
                 first = write_capture(directory, "first", [images()["cam_head"]])
-                result = policy.infer([first], STEP, NATIVE)
+                result = policy.infer([first], STEP, NATIVE, mc_remaining_steps=300)
+                self.assertEqual(result["q_l2"], 0.75)
+                self.assertEqual(server.observations[-1]["atom_l2_mc_v1"], {"remaining_steps": 300})
+                self.assertEqual(server.observations[-1]["instruction"], STEP)
+                self.assertEqual(server.observations[-1]["sub_tasks"], [STEP])
+                self.assertTrue(server.observations[-1]["omit_global_task"])
                 self.assertEqual((result["sim_frame"], result["chunk_length"]), (0, 32))
                 chunk = write_capture(directory, "chunk", [images(3)["cam_head"]] * 24)
                 result = policy.infer([chunk], STEP, NATIVE)
+                self.assertNotIn("q_l2", result)
+                self.assertNotIn("atom_l2_mc_v1", server.observations[-1])
                 self.assertEqual((result["sim_frame"], result["recent_frame_ids"]), (24, [0, 4, 8, 12, 16, 20]))
                 self.assertEqual(server.errors, [])
                 self.assertEqual(server.observations[-1]["sub_tasks"], [STEP])

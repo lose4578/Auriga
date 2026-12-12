@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "features": {"wall_oss": true},
+  "wall_oss": {
+    "adapter": "atom",
+    "server_url": "ws://127.0.0.1:19877",
+    "gate": "atom_l1_v1",
+    "instruction_levels": "model_choice",
+    "atom_level_updates": "gripper",
+    "replan_steps": 16,
+    "atom_mc_prompt": "as_sent",
+    "atom_mc_judge_only": true,
+    "atom_mc_l2_id_lock": true,
+    "atom_mc_min_probability": 0.852,
+    "atom_mc_task_thresholds": {"pack_objects_into_box": 0.898}
+  }
+}

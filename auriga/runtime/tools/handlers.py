@@ -82,8 +82,29 @@ def history_view_observation(runtime, args, correlation):
 
 
 def task_plan(runtime, args, correlation):
+    from ..policy.l2_handoff import L2HandoffLock
     with runtime.lock:
+        l2_lock = (L2HandoffLock(runtime.store, runtime.identity)
+                   if L2HandoffLock.enabled(runtime.config.wall_oss) else None)
+        catalog = None
+        if l2_lock is not None and "l2_subtasks" in args:
+            args = dict(args)
+            if args.get("operation", "submit") not in {"submit", "update"}:
+                raise ValueError("task_plan_read_accepts_only_operation")
+            catalog = l2_lock.proposed_catalog(args.pop("l2_subtasks"))
+            if args.get("operation") == "update" and not {"plan", "ledger", "attention"}.intersection(args):
+                previous = runtime.task_planning.current(runtime.identity)
+                if previous is None or not isinstance(previous.get("plan"), str):
+                    raise ValueError("task_plan_update_requires_existing_freeform_plan")
+                args["plan"] = previous["plan"]
         result = runtime.task_planning.call(args, runtime.identity, runtime.latest, correlation)
+        if l2_lock is not None:
+            if catalog is not None:
+                l2_lock.save_catalog(catalog)
+            catalog = catalog if catalog is not None else l2_lock.catalog()
+            if catalog:
+                result["l2_subtasks"] = [dict(l2_id=i, goal=goal, owner="auriga" if l2_lock.locked(i) else "delegatable")
+                                         for i, goal in catalog.items()]
     return ToolOutput(result, projection="owner_record").response()
 
 
