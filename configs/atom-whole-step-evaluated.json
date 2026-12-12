@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "wall_oss": {
+    "adapter": "atom",
+    "gate": "atom_l1_v1",
+    "instruction_levels": "model_choice",
+    "atom_level_updates": "gripper",
+    "atom_memory": "episode",
+    "call_budget_max_steps": 144,
+    "monitor_every_chunks": 3,
+    "monitor_model": "gpt-6.2-sol",
+    "timeout_s": 120.0
+  }
+}

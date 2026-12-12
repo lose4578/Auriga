@@ -59,11 +59,27 @@ def native_policy_frame(raw):
     return images, values, instruction if isinstance(instruction, str) else None
 
 
-class PolicyCaptureWriter:
-    """Head frames of consecutive executed steps plus the inputs of the last one."""
+def capture_step_ticks(value):
+    """``step_ticks`` of a capture: simulator ticks per policy/control step (int >= 1), or None when unknown."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or int(value) != value or int(value) < 1:
+        raise ValueError("capture_step_ticks_must_be_positive_int")
+    return int(value)
 
-    def __init__(self, directory):
+
+class PolicyCaptureWriter:
+    """Head frames of consecutive executed steps plus the inputs of the last one.
+
+    ``step_ticks`` (optional): simulator ticks per policy/control step of the ``sim_step`` values (RoboDojo counts
+    physics ticks, ``native_step_ticks`` per executed action); it is stored with the capture so the policy client can
+    convert frame ids to control steps.
+    """
+
+    def __init__(self, directory, step_ticks=None):
         self.directory = Path(directory)
+        # 10 in RoboDojo; without it the client compared tick ids with a control-step stride (2026-12-05 smoke, 0aad5c5).
+        self.step_ticks = capture_step_ticks(step_ticks)
         self.heads, self.sim_steps, self.final = [], [], None
 
     def add_head(self, sim_step, head_rgb):
@@ -91,11 +107,13 @@ class PolicyCaptureWriter:
         images, state, instruction, sim_step = self.final
         self.directory.mkdir(parents=True, exist_ok=True)
         path = self.directory / f"capture-{uuid.uuid4().hex}.npz"
+        ticks = {} if self.step_ticks is None else {"step_ticks": self.step_ticks}
         np.savez(path, head=np.stack(self.heads), sim_steps=np.asarray(self.sim_steps, dtype=np.int64),
                  **{"final_" + camera: image for camera, image in images.items()},
-                 **{"state_" + key: value for key, value in state.items()})
+                 **{"state_" + key: value for key, value in state.items()},
+                 **{key: np.asarray(value, dtype=np.int64) for key, value in ticks.items()})
         return dict(path=str(path), frames=len(self.heads), sim_steps=list(self.sim_steps),
-                    final_sim_step=sim_step, instruction=instruction,
+                    final_sim_step=sim_step, instruction=instruction, **ticks,
                     semantics="head-camera RGB after each executed native step; final three-camera RGB and EE state")
 
 
@@ -110,7 +128,8 @@ def execute_ee_chunk(adapter, action, rows, receipt, segments, progress, dispatc
                      "frame_id": FRAME_ID, "actions": rows, "dt_s": 1 / adapter.control_hz,
                      "native_interface": NATIVE_INTERFACE, "policy_provenance": action["policy_provenance"]})
     limit = action.get("ik_failure_stop_steps")
-    capture = (PolicyCaptureWriter(Path(adapter.directory) / "policy_captures")
+    capture = (PolicyCaptureWriter(Path(adapter.directory) / "policy_captures",
+                                   step_ticks=getattr(adapter, "native_step_ticks", None))
                if action.get("policy_capture") else None)
     ik = {side: dict(failed_steps=0, unknown_steps=0, max_consecutive_failed_steps=0) for side in ("left", "right")}
     streak = dict(left=0, right=0)
