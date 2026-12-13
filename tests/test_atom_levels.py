@@ -54,7 +54,8 @@ class ConfigCheck(unittest.TestCase):
         settings = Config.from_dict(dict(wall_oss=GATE)).wall_oss
         self.assertEqual((settings.gate, settings.instruction_levels, settings.atom_memory,
                           settings.atom_l1_monitor_every_chunks, settings.atom_level_updates),
-                         ("atom_levels_v1", "model_choice", "delegation", 2, "fixed"))
+                         ("atom_levels_v1", "model_choice", "delegation", None, "fixed"))
+        self.assertEqual(delegation_gate.atom_l1_monitor_every_chunks(settings), 2)
         Config.from_dict(dict(wall_oss=dict(GATE, atom_memory="episode")))
         Config.from_dict(dict(wall_oss=dict(GATE, atom_level_updates="supervisor")))
         Config.from_dict(dict(wall_oss=dict(L3L2, atom_memory="episode")))

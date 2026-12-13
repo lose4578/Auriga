@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "wall_oss": {
+    "adapter": "atom",
+    "gate": "atom_l1_v1",
+    "instruction_levels": "model_choice",
+    "atom_level_updates": "gripper",
+    "replan_steps": 16,
+    "atom_l1_monitor_every_chunks": 2,
+    "atom_l1_min_motions": 1,
+    "atom_l1_hold_steps": 0,
+    "atom_l1_max_close_settle_rows": 10,
+    "atom_l1_max_open_settle_rows": 6,
+    "atom_l1_settle_within_chunk": false,
+    "atom_l1_physical_close_check": true
+  }
+}

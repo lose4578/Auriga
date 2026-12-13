@@ -14,6 +14,9 @@
   policy is suited to (``USE_L1_SUITED``, ``DEVELOPER_L1_SUITED``); the call format and everything else stay the
   same. With ``wall_oss.atom_level_updates = gripper`` a call carries the motions of one step in order (``next_motions``)
   and the run switches to the next one at a gripper event (``*_GRIPPER`` texts; runtime/policy/gripper_events.py).
+  Gripper only, earlier-harness behaviour and the gripper defaults: with ``wall_oss.atom_l1_min_motions = 2`` every
+  call gives at least two motions, and with ``wall_oss.atom_l1_hold_steps > 0`` as well the second may be a hold item
+  when nothing follows the first within the call (``_LIST_MIN2``, ``*_MIN2``).
 
 Both require ``wall_oss.adapter = atom``. Every sentence the actor or the supervisor reads about the Atom policy lives in
 this file, so the text can be reviewed without touching the WALL-OSS gate (``delegation_gate.py``).
@@ -388,6 +391,89 @@ EXAMPLES_L1_GRIPPER = [dict(observation_id="obs_1", sub_task="<the step in progr
                                                left_arm_ends_on="open", right_arm_ends_on="none")],
                             subtask_note="<which motions these are and the expected end state>")]
 LEVEL_UPDATES_L1 = ("fixed", "gripper")
+# wall_oss.atom_l1_post_close_steps > 0 (gripper only): the one sentence added after the motions_done sentence of the tool
+# description and of the startup guidance; with 0 both texts are unchanged.
+POST_CLOSE_L1 = ("When the last motion ends with a gripper closing, the policy keeps running for {post_close} more "
+                 "policy steps before the call returns, so it finishes closing and may start lifting.")
+_POST_CLOSE_AFTER_TOOL = "the call returns with stop_reason motions_done."
+_POST_CLOSE_AFTER_DEVELOPER = "and returns after the last one (motions_done)."
+
+
+def _post_close_l1(text, after, post_close, gripper):
+    """Insert POST_CLOSE_L1 (with the step count) after ``after`` when ``post_close`` > 0 at the gripper setting."""
+    if type(post_close) is not int or post_close < 0:
+        raise ValueError("unsupported_atom_l1_post_close_steps:" + str(post_close))
+    if not post_close:
+        return text
+    if not gripper:
+        raise ValueError("atom_l1_post_close_steps_requires_atom_level_updates_gripper")
+    return _swap(text, (after, after + " " + POST_CLOSE_L1.replace("{post_close}", str(post_close))))
+
+
+# ------------------------- gate atom_l1_v1, atom_level_updates = gripper, wall_oss.atom_l1_min_motions = 2: two or more
+# Restores the earlier harness's (0a55aaf) wording (the gripper default: min motions 2, hold steps 24). Every call
+# gives at least two consecutive motions, as in the training
+# demonstrations, where one motion is always followed by the next under the policy's control. With
+# wall_oss.atom_l1_hold_steps > 0 as well, when nothing follows the first motion within the call the second item is a
+# hold item (both arms keep still for that many policy steps, then the call returns). Only the list-default sentence
+# (tool and developer text), the next_motions field help, the item help of the arm fields, the schema (next_motions
+# required; with holds an item may leave both arm motions out) and the examples (with holds) differ from the gripper
+# text. With min motions 2 and hold steps > 0 the texts are those of the earlier harness word for word; with hold steps
+# 0 the hold sentences are left out. The defaults (1 and 0) leave every text unchanged.
+MIN_MOTIONS_L1 = (1, 2)
+_LIST_MIN2_MOTIONS = (
+    "Every call gives at least two consecutive motions of the step, because the policy was trained on demonstrations in "
+    "which one motion is always followed by the next. Give the motions that follow as one list when, at the time of the "
+    "call, their order is already known and the next motion does not depend on what the camera shows after the previous "
+    "one, typically acquiring an object and then placing it.")
+_LIST_HOLD = (
+    "When nothing follows the first motion within this call, because you continue with your own tools or the next motion "
+    "depends on what you observe afterwards, the second item is a hold item: both arms keep still for a short time "
+    "({hold} policy steps), after which the call returns with stop_reason motions_done. Write a hold item as a "
+    "next_motions item without left_arm_motion and right_arm_motion and with left_arm_ends_on and right_arm_ends_on "
+    "none; the policy is told 'Keep still' for both arms, and the hold ends by itself after its steps, without the "
+    "supervisor's check.")
+_LIST_MIN2 = _LIST_MIN2_MOTIONS + " " + _LIST_HOLD
+_NEXT_MOTIONS_MIN2 = "Required, at least one item. " + FIELD_HELP_L1_GRIPPER["next_motions"].split("Optional. ", 1)[1]
+_NEXT_MOTIONS_HOLD = (
+    " When nothing follows the first motion within this call, give a hold item: no left_arm_motion and no "
+    "right_arm_motion, left_arm_ends_on and right_arm_ends_on none; both arms keep still for a short time, then the call "
+    "returns.")
+FIELD_HELP_L1_GRIPPER_MIN2 = dict(FIELD_HELP_L1_GRIPPER, next_motions=_NEXT_MOTIONS_MIN2 + _NEXT_MOTIONS_HOLD)
+FIELD_HELP_L1_GRIPPER_MIN2_NO_HOLD = dict(FIELD_HELP_L1_GRIPPER, next_motions=_NEXT_MOTIONS_MIN2)
+NEXT_MOTION_ITEM_HELP_MIN2 = dict(
+    NEXT_MOTION_ITEM_HELP,
+    left_arm_motion=("The left arm's motion in this item as one sentence, 1..300 characters, without naming the arm. "
+                     "Leave out both arm motions for a hold item."),
+    right_arm_motion=("The right arm's motion in this item as one sentence, 1..300 characters, without naming the arm. "
+                      "Leave out both arm motions for a hold item."))
+EXAMPLES_L1_GRIPPER_MIN2 = [dict(EXAMPLES_L1_GRIPPER[0]),
+                            dict(observation_id="obs_1", sub_task="<the step in progress>",
+                                 left_arm_motion="<the motion of the left arm, ending when its gripper closes>",
+                                 left_arm_ends_on="close", right_arm_ends_on="none",
+                                 next_motions=[dict(left_arm_ends_on="none", right_arm_ends_on="none")],
+                                 subtask_note="<which motion this is; a hold item follows because nothing follows it "
+                                              "within this call>")]
+
+
+def _l1_min2(updates, min_motions, hold=0):
+    """wall_oss.atom_l1_min_motions at gate atom_l1_v1: 1 or 2 (only with atom_level_updates = gripper, its default);
+    ``hold`` (wall_oss.atom_l1_hold_steps): 0 or the policy steps of a hold item (only with min motions 2; 24 by default
+    with atom_level_updates = gripper)."""
+    if min_motions not in MIN_MOTIONS_L1:
+        raise ValueError("unsupported_atom_l1_min_motions:" + str(min_motions))
+    if type(hold) is not int or hold < 0:
+        raise ValueError("unsupported_atom_l1_hold_steps:" + str(hold))
+    if min_motions == 2 and not _l1_gripper(updates):
+        raise ValueError("atom_l1_min_motions_2_requires_atom_level_updates_gripper")
+    if hold and min_motions != 2:
+        raise ValueError("atom_l1_hold_steps_requires_atom_l1_min_motions_2")
+    return min_motions == 2
+
+
+def _list_min2(hold):
+    """The sentences that replace ``_LIST_DEFAULT`` at min motions 2 (the hold sentences only when ``hold`` > 0)."""
+    return _LIST_MIN2_MOTIONS + (" " + _LIST_HOLD.replace("{hold}", str(hold)) if hold else "")
 
 
 def _render(template, steps, every, streak, fraction, every_l1=32):
@@ -440,30 +526,41 @@ def _l1_use(use):
 
 
 def tool_description_l1(steps=2000, every=32, streak=1, fraction=0.8, memory="episode", global_task="send",
-                        use="every", updates="fixed"):
+                        use="every", updates="fixed", post_close=0, min_motions=1, hold=0):
     """``every``: policy steps between supervisor checks of a call with an Atom Task (every call at this gate);
     ``global_task``: wall_oss.atom_global_task; ``use``: wall_oss.atom_l1_use; ``updates``:
-    wall_oss.atom_level_updates ('gripper': a call carries the motion list of one step)."""
+    wall_oss.atom_level_updates ('gripper': a call carries the motion list of one step); ``post_close``:
+    wall_oss.atom_l1_post_close_steps (gripper only; 0 leaves the text unchanged); ``min_motions``:
+    wall_oss.atom_l1_min_motions (2: at least two motions per call); ``hold``: wall_oss.atom_l1_hold_steps (> 0, with
+    min motions 2: a hold item of that many policy steps when nothing follows); the defaults leave the text unchanged."""
     gripper = _l1_gripper(updates)
+    min2 = _l1_min2(updates, min_motions, hold)
     policy, levels = _l1_texts(global_task, gripper)
     every_use = _l1_use(use) == "every"
     if gripper:
         use_text, target = (USE_L1_GRIPPER if every_use else USE_L1_SUITED_GRIPPER), SUPERVISOR_TARGET_L1_GRIPPER
     else:
         use_text, target = (USE_L1 if every_use else USE_L1_SUITED), SUPERVISOR_TARGET_L1
+    if min2:
+        levels = _swap(levels, (_LIST_DEFAULT, _list_min2(hold)))
+    target = _post_close_l1(target, _POST_CLOSE_AFTER_TOOL, post_close, gripper)
     return _render(policy + use_text + levels + MEMORY[memory] + TASK_RULE + STOPPING + " " + target,
                    steps, every, streak, fraction)
 
 
 def developer_text_l1(steps=2000, every=32, streak=1, fraction=0.8, memory="episode", global_task="send",
-                      use="every", updates="fixed"):
+                      use="every", updates="fixed", post_close=0, min_motions=1, hold=0):
     gripper = _l1_gripper(updates)
+    min2 = _l1_min2(updates, min_motions, hold)
     _l1_texts(global_task)
     every_use = _l1_use(use) == "every"
     if gripper:
         template = DEVELOPER_L1_GRIPPER if every_use else DEVELOPER_L1_SUITED_GRIPPER
     else:
         template = DEVELOPER_L1 if every_use else DEVELOPER_L1_SUITED
+    if min2:
+        template = _swap(template, (_LIST_DEFAULT, _list_min2(hold)))
+    template = _post_close_l1(template, _POST_CLOSE_AFTER_DEVELOPER, post_close, gripper)
     text = template.replace("{memory}", DEVELOPER_MEMORY[memory]).replace("{sent}", DEVELOPER_L1_SENT[global_task])
     return _render(text, steps, every, streak, fraction)
 
@@ -483,27 +580,37 @@ def adjust_schema(schema):
     return schema
 
 
-def adjust_schema_l1(schema, updates="fixed"):
+def adjust_schema_l1(schema, updates="fixed", per_call_omit=True, min_motions=1, hold=0):
     """The robot_policy_delegate input schema at atom_l1_v1: sub_task (required) and the two arm motion fields (at least
     one is required, checked at admission); no instruction. With wall_oss.atom_level_updates = gripper also the required
     left_arm_ends_on / right_arm_ends_on (close, open or none) and next_motions: up to three further {left_arm_motion,
-    right_arm_motion, left_arm_ends_on, right_arm_ends_on} items (at least one arm each, both end events required)."""
+    right_arm_motion, left_arm_ends_on, right_arm_ends_on} items (at least one arm each, both end events required).
+    ``per_call_omit`` (wall_oss.atom_per_call_omit): false leaves out the optional omit_global_task field (a call that
+    passes it is refused at admission, runtime/policy/delegation.py). ``min_motions`` (wall_oss.atom_l1_min_motions) 2:
+    next_motions is required (at least one item); ``hold`` (wall_oss.atom_l1_hold_steps) > 0: an item may leave both arm
+    motions out (a hold item: both end events none, checked at admission)."""
     schema["properties"].pop("instruction", None)
     for name in L1_FIELDS:
         schema["properties"][name] = dict(type="string", minLength=1, maxLength=MAX_LEVEL_CHARS)
-    schema["properties"]["omit_global_task"] = dict(type="boolean")
+    if per_call_omit:
+        schema["properties"]["omit_global_task"] = dict(type="boolean")
     schema["required"] = ["observation_id", "sub_task"]
+    min2 = _l1_min2(updates, min_motions, hold)
     if _l1_gripper(updates):
         ends = ("left_arm_ends_on", "right_arm_ends_on")
+        helps = NEXT_MOTION_ITEM_HELP_MIN2 if hold else NEXT_MOTION_ITEM_HELP
         for name in ends:
             schema["properties"][name] = dict(type="string", enum=list(ENDS_ON))
         item = {name: dict(type="string", minLength=1, maxLength=MAX_LEVEL_CHARS,
-                           description=NEXT_MOTION_ITEM_HELP[name])
+                           description=helps[name])
                 for name in ("left_arm_motion", "right_arm_motion")}
-        item.update({name: dict(type="string", enum=list(ENDS_ON), description=NEXT_MOTION_ITEM_HELP[name])
+        item.update({name: dict(type="string", enum=list(ENDS_ON), description=helps[name])
                      for name in ends})
         schema["properties"]["next_motions"] = dict(type="array", maxItems=3, items=dict(
-            type="object", properties=item, required=list(ends), minProperties=3,
+            type="object", properties=item, required=list(ends), minProperties=2 if hold else 3,
             additionalProperties=False))
         schema["required"] = ["observation_id", "sub_task", *ends]
+        if min2:
+            schema["properties"]["next_motions"]["minItems"] = 1
+            schema["required"].append("next_motions")
     return schema

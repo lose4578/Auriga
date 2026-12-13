@@ -711,7 +711,10 @@ class WallOssConfig(Section):
     # Gate none: per-call budget when the actor omits max_policy_steps, and the upper bound of an actor-chosen budget.
     default_policy_steps: int = option(200, minimum=1, maximum=400)
     max_policy_steps: int = option(400, minimum=1, maximum=400)
-    replan_steps: int = option(16, minimum=1, maximum=48)
+    # Policy rows executed per inference. None = automatic: 24 at gate atom_l1_v1 with adapter atom and
+    # atom_level_updates gripper (as at 0a55aaf), 16 otherwise (the official WallX setting); an explicit value always
+    # wins (cortex/context/delegation_gate.replan_steps gives the value in force).
+    replan_steps: int | None = option(None, minimum=1, maximum=48)
     timeout_s: float = option(60.0, minimum=1.0, maximum=600.0)
     chunk_timeout_s: float = option(120.0, minimum=1.0, maximum=300.0)
     ik_failure_stop_steps: int | None = option(16, minimum=1, maximum=50)
@@ -751,9 +754,11 @@ class WallOssConfig(Section):
     # consecutive calls of one RoboDojo episode continue one Atom episode (atom_index increasing, earlier atom-start
     # head frames kept as long-term memory; see AtomSession in policy_workers/xpolicylab_ws_client.py).
     atom_memory: str = option('delegation', choices=('delegation', 'episode'))
-    # gate atom_levels_v1 / atom_l1_v1: supervisor cadence (chunks) of a call that sends an Atom Task
-    # (default 2 chunks x 16 replan_steps = 32 steps = 1.28 s, matching macro-L1 duration).
-    atom_l1_monitor_every_chunks: int = option(2, minimum=1, maximum=16)
+    # gate atom_levels_v1 / atom_l1_v1: supervisor cadence (chunks) of a call that sends an Atom Task. None = automatic:
+    # 1 at gate atom_l1_v1 with adapter atom and atom_level_updates gripper (a check after every chunk, as at 0a55aaf),
+    # 2 otherwise (2 chunks x 16 replan_steps = 32 steps = 1.28 s, matching macro-L1 duration); an explicit value always
+    # wins (cortex/context/delegation_gate.atom_l1_monitor_every_chunks gives the value in force).
+    atom_l1_monitor_every_chunks: int | None = option(None, minimum=1, maximum=16)
     # gate atom_levels_v1: 'fixed' = the actor's level texts stay fixed during a call; 'supervisor' = at its checks of a
     # call with a Sub Task and an Atom Task the supervisor may replace the Atom Task with the next motions (next_motion),
     # which starts a new Atom atom (runtime/policy/delegation.py).
@@ -766,12 +771,37 @@ class WallOssConfig(Section):
     atom_level_updates: str = option('fixed', choices=('fixed', 'supervisor', 'gripper'))
     # atom_level_updates = gripper: maximum post-trigger rows to wait for commanded gripper velocity plateau before
     # cutting the chunk (two-phase settlement; runtime/policy/gripper_events.py).
-    atom_l1_max_close_settle_rows: int = option(10, minimum=0, maximum=23)
-    atom_l1_max_open_settle_rows: int = option(6, minimum=0, maximum=23)
+    atom_l1_max_close_settle_rows: int = option(2, minimum=0, maximum=23)
+    atom_l1_max_open_settle_rows: int = option(2, minimum=0, maximum=23)
+    # atom_level_updates = gripper: executed policy steps the policy keeps running under the same texts after the LAST
+    # motion of a call ended on a gripper close, before the call returns (0 = return at once; runtime/policy/delegation.py).
+    atom_l1_post_close_steps: int = option(0, minimum=0, maximum=96)
+    # atom_level_updates = gripper: false (default, as at 0a55aaf) = a settled close advances / returns without the
+    # measured-jaw confirmation (gripper_events.verify_physical_close is skipped, nothing is deferred); true = the
+    # measured jaw is confirmed first.
+    atom_l1_physical_close_check: bool = option(False)
+    # atom_level_updates = gripper: true (default) = a gripper-event settle never carries into another inference; a
+    # trigger in the last rows of a chunk is confirmed at the chunk's last executed row and the next motion starts at
+    # the chunk end (earlier-harness timing), and an unconfirmed measured-jaw close is recorded but not deferred.
+    atom_l1_settle_within_chunk: bool = option(True)
+    # Two behaviours of the earlier harness (0a55aaf), the defaults with atom_level_updates = gripper (min motions 2,
+    # hold steps 24; configs/atom-l1-single-motion.json selects 1 and 0). Other modes keep these defaults and their
+    # texts are those of a single motion.
+    # atom_level_updates = gripper: the least number of motion items a call gives. 1 = a single motion is allowed; 2 =
+    # every call gives at least one next_motions item (a call with one motion is refused at admission).
+    atom_l1_min_motions: int = option(2, minimum=1, maximum=2)
+    # atom_level_updates = gripper with atom_l1_min_motions = 2: executed policy steps of a hold item (both arms keep
+    # still: no arm motion, both end events none), after which it advances (trigger hold_elapsed) or, as the last item,
+    # ends the call with motions_done; a supervisor done verdict during a hold is ignored. 0 = no hold items.
+    atom_l1_hold_steps: int = option(24, minimum=0, maximum=2000)
     # gate atom_l1_v1: 'send' = the native task instruction is Atom's Global Task (L3); 'omit' = the policy reads only
     # the Sub Task (L2) and the Atom Task (L1): every request still carries the native text as its instruction (the
     # server requires one) plus omit_global_task, and the server leaves the Global Task line out of the prompt.
     atom_global_task: str = option('send', choices=('send', 'omit'))
+    # gate atom_l1_v1, actor-facing: true = robot_policy_delegate offers the optional per-call omit_global_task field;
+    # false = the field is absent from the schema and field help, and a call that passes it is refused at admission
+    # (runtime/policy/delegation.py). atom_global_task above is unaffected.
+    atom_per_call_omit: bool = option(True)
     # gate atom_l1_v1, actor text only: 'every' = the actor plans and hands every simple arm motion to the policy;
     # 'suited' = the actor works with its own tools and hands over the motions the policy is suited to (loose end
     # tolerance), keeping motions that need a fit or an alignment. The call format (all task levels) is the same.
@@ -779,8 +809,20 @@ class WallOssConfig(Section):
     # adapter 'atom': recent-frame wire mode ('auto' uses explicit_recent_v1 when advertised by hello_ack, 'explicit'
     # requires explicit_recent_v1 and fails fast if absent, 'strict' forces legacy strict mode).
     atom_recent_mode: str = option('auto', choices=('auto', 'explicit', 'strict'))
+    # adapter 'atom', explicit recent mode: at most this many long-term memory frames (earlier atom starts and hand-back
+    # frames; the most recent ones) per request; the current atom start and the Recent view are not counted. None = up to
+    # the server capacity (10). No effect in strict mode (runtime/policy/policy_workers/xpolicylab_ws_client.py).
+    atom_long_term_max: int | None = option(None, minimum=0, maximum=10)
     # adapter 'atom': explicitly opt in to legacy servers missing v2 hello_ack capabilities.
     atom_allow_legacy_server: bool = False
+    # Optional minimum probability of Atom completing the delegated L2 subtask autonomously.
+    # None disables judging; 0 requests scores without rejecting any scored candidate.
+    atom_mc_min_probability: float | None = option(minimum=0, maximum=1)
+    atom_mc_task_thresholds: dict | None = None
+    atom_mc_prompt: str = option('l2_only', choices=('l2_only', 'as_sent'))
+    atom_mc_judge_only: bool = False
+    # Freeze each low-scoring planned L2 to Auriga for the rest of its episode.
+    atom_mc_l2_id_lock: bool = True
 
 
 @dataclass(frozen=True)
@@ -1480,7 +1522,9 @@ OMITTED_DEFAULT_SECTIONS = {'robocasa': (RoboCasaConfig, None), 'robocoliseum': 
 # snapshots always carry the field, or None. Every snapshot omits model.route_failover while it equals its default, so
 # snapshots keep the keys of a checkout without it (RoboDojo and RoboCasa: a74e905). default_document() restores the
 # defaults.
-OMITTED_DEFAULT_FIELDS = {('model', 'route_failover'): None}
+OMITTED_DEFAULT_FIELDS = {('model', 'route_failover'): None, ('wall_oss', 'atom_mc_min_probability'): None,
+                          ('wall_oss', 'atom_mc_task_thresholds'): None, ('wall_oss', 'atom_mc_prompt'): None,
+                          ('wall_oss', 'atom_mc_judge_only'): None, ('wall_oss', 'atom_mc_l2_id_lock'): None}
 # What a RoboColiseum policy-config.json keeps at its defaults too (Config.to_dict(keep=...); written by
 # apps/robocoliseum/runner.py and apps/robocoliseum_hosted/episode.py): the gateway's Config.load layers
 # configs/auriga.json and configs/auriga.local.json under that file, so writing these out keeps a host file's storage
@@ -1586,6 +1630,15 @@ class Config(Section):
             raise ConfigError('wall_oss_gate_atom_l3l2_v1_requires_instruction_levels_l3_l2')
         if self.wall_oss.atom_level_updates == 'supervisor' and self.wall_oss.gate != 'atom_levels_v1':
             raise ConfigError('wall_oss_atom_level_updates_requires_gate_atom_levels_v1')
+        if self.wall_oss.atom_mc_min_probability is not None and (
+                self.wall_oss.adapter != 'atom' or not 0 <= self.wall_oss.atom_mc_min_probability <= 1):
+            raise ConfigError("atom_mc_min_probability requires the atom adapter and a probability in [0,1]")
+        overrides = self.wall_oss.atom_mc_task_thresholds
+        if overrides is not None:
+            if self.wall_oss.atom_mc_min_probability is None or any(
+                    not isinstance(k, str) or not k.strip() or type(v) not in (int, float) or not 0 <= v <= 1
+                    for k, v in overrides.items()):
+                raise ConfigError("atom_mc_task_thresholds requires a default threshold and task probabilities in [0,1]")
         if self.wall_oss.atom_level_updates == 'gripper' and (self.wall_oss.adapter != 'atom'
                                                              or self.wall_oss.gate != 'atom_l1_v1'):
             raise ConfigError('wall_oss_atom_level_updates_gripper_requires_adapter_atom_and_gate_atom_l1_v1')
@@ -1593,13 +1646,38 @@ class Config(Section):
                                                          or self.wall_oss.gate != 'atom_l1_v1'):
             # Only atom_l1_v1 requires a Sub Task in every call, so the policy always keeps at least one text level.
             raise ConfigError('wall_oss_atom_global_task_omit_requires_adapter_atom_and_gate_atom_l1_v1')
+        if not self.wall_oss.atom_per_call_omit and (self.wall_oss.adapter != 'atom' or self.wall_oss.gate != 'atom_l1_v1'):
+            raise ConfigError('wall_oss_atom_per_call_omit_false_requires_adapter_atom_and_gate_atom_l1_v1')
         if self.wall_oss.atom_l1_use != 'every' and (self.wall_oss.adapter != 'atom'
                                                      or self.wall_oss.gate != 'atom_l1_v1'):
             raise ConfigError('wall_oss_atom_l1_use_suited_requires_adapter_atom_and_gate_atom_l1_v1')
+        if self.wall_oss.atom_l1_post_close_steps != 0 and (self.wall_oss.gate != 'atom_l1_v1'
+                                                            or self.wall_oss.atom_level_updates != 'gripper'):
+            raise ConfigError('wall_oss_atom_l1_post_close_steps_requires_gate_atom_l1_v1_and_atom_level_updates_gripper')
+        # The gripper-only options below take a value other than their default only at gate atom_l1_v1 with
+        # atom_level_updates = gripper.
+        if self.wall_oss.atom_l1_physical_close_check and (self.wall_oss.gate != 'atom_l1_v1'
+                                                           or self.wall_oss.atom_level_updates != 'gripper'):
+            raise ConfigError('wall_oss_atom_l1_physical_close_check_requires_gate_atom_l1_v1_and_atom_level_updates_gripper')
+        if not self.wall_oss.atom_l1_settle_within_chunk and (self.wall_oss.gate != 'atom_l1_v1'
+                                                              or self.wall_oss.atom_level_updates != 'gripper'):
+            raise ConfigError('wall_oss_atom_l1_settle_within_chunk_requires_gate_atom_l1_v1_and_atom_level_updates_gripper')
+        if ((self.wall_oss.atom_l1_min_motions != 2 or self.wall_oss.atom_l1_hold_steps != 24)
+                and (self.wall_oss.gate != 'atom_l1_v1' or self.wall_oss.atom_level_updates != 'gripper')):
+            raise ConfigError('wall_oss_atom_l1_min_motions_and_hold_steps_require_atom_level_updates_gripper')
+        if self.wall_oss.atom_l1_hold_steps != 0 and self.wall_oss.atom_l1_min_motions != 2:
+            # A hold item stands in for the second motion of the two-motion rule (as in the earlier harness).
+            raise ConfigError('wall_oss_atom_l1_hold_steps_requires_atom_l1_min_motions_2')
+        if self.wall_oss.atom_long_term_max is not None and self.wall_oss.adapter != 'atom':
+            raise ConfigError('wall_oss_atom_long_term_max_requires_adapter_atom')
         if self.wall_oss.adapter != 'atom' and (self.wall_oss.gate in ('atom_levels_v1', 'atom_l3l2_v1', 'atom_l1_v1')
                                                 or self.wall_oss.atom_memory != 'delegation'):
             raise ConfigError('wall_oss_atom_levels_and_memory_require_adapter_atom')
-        if self.wall_oss.gate in ('pickplace_v9', 'atom_levels_v1', 'atom_l3l2_v1', 'atom_l1_v1') and self.features.wall_oss:
+        if self.wall_oss.atom_mc_judge_only and (self.wall_oss.atom_mc_min_probability is None
+                or self.wall_oss.gate != 'atom_l1_v1' or self.wall_oss.atom_level_updates != 'gripper'):
+            raise ConfigError('atom_mc_judge_only requires a chunk threshold and gripper-based Atom motion advancement')
+        if (self.wall_oss.gate in ('pickplace_v9', 'atom_levels_v1', 'atom_l3l2_v1', 'atom_l1_v1')
+                and self.features.wall_oss and not self.wall_oss.atom_mc_judge_only):
             if not (self.wall_oss.monitor_base_url or '').startswith(('http://', 'https://')):
                 raise ConfigError('wall_oss_monitor_requires_http_base_url')
             if not self.wall_oss.monitor_key_file:

@@ -419,6 +419,7 @@ class Workbench(WorkbenchRoutes):
                     gpu=self.gpu, log_path=self.root / "private/pi05.log", timeout=120,
                     server_url=self.config.policy.server_url)
             if self.config.features.wall_oss:
+                from ...cortex.context.delegation_gate import replan_steps
                 from ...runtime.policy.delegate_policy import XPolicyLabProcessPolicy
                 settings = self.config.wall_oss
                 urls = (settings.server_url, *settings.server_urls)
@@ -428,11 +429,12 @@ class Workbench(WorkbenchRoutes):
                     candidates=len(urls), gate=settings.gate), source="policy_delegation")
                 self.harness.delegate_policy = await asyncio.to_thread(XPolicyLabProcessPolicy,
                     server_url, python=settings.python, timeout_s=settings.timeout_s,
-                    replan_steps=settings.replan_steps, log_path=self.root / "private/wall_oss.log",
+                    replan_steps=replan_steps(settings), log_path=self.root / "private/wall_oss.log",
                     evaluation_id=self.identity["run_id"], trial_id=f"{self.task}-{self.identity['run_id']}",
                     adapter=settings.adapter, instruction_levels=settings.instruction_levels,
                     atom_global_task=settings.atom_global_task,
                     atom_recent_mode=settings.atom_recent_mode,
+                    atom_long_term_max=settings.atom_long_term_max,
                     allow_legacy_server=settings.atom_allow_legacy_server)
             rules_text = None                  # the public task rules the task prompt lists (benchmark runs only)
             if benchmark:

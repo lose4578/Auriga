@@ -623,7 +623,9 @@ class ConfigCheck(unittest.TestCase):
     def test_wall_oss_keys_defaults_and_validation(self):
         settings = Config().wall_oss
         self.assertEqual((settings.server_url, settings.default_policy_steps, settings.max_policy_steps, settings.replan_steps,
-                          settings.timeout_s, settings.gate), (None, 200, 400, 16, 60.0, "none"))
+                          settings.timeout_s, settings.gate), (None, 200, 400, None, 60.0, "none"))
+        from auriga.cortex.context.delegation_gate import replan_steps
+        self.assertEqual(replan_steps(settings), 16)
         with self.assertRaises(ValueError):
             Config.from_dict(dict(wall_oss=dict(max_policy_steps=401)))
         with self.assertRaisesRegex(ValueError, "default_policy_steps"):

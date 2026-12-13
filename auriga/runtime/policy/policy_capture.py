@@ -27,6 +27,32 @@ def discard_policy_capture(capture):
         pass
 
 
+def keep_final_head(capture):
+    """Cut a full capture down to its final head frame (the current step), in place; returns the matching record.
+
+    The robot worker prefixes the call-start capture with the head frames of its ring (steps recorded outside policy
+    execution). An Atom session in strict recent mode must not receive them (2026-12-07; evidence and rule at the
+    call start in ``delegation._closed_loop``): this leaves exactly the frame a capture without ring frames holds. A
+    capture with one frame is returned unchanged and its file is not touched.
+    """
+    frames = capture.get("frames") if isinstance(capture, dict) else None
+    if type(frames) is not int or frames <= 1:
+        return capture
+    import numpy as np
+
+    path = capture_path(capture)
+    with np.load(path, allow_pickle=False) as data:
+        arrays = {key: data[key] for key in data.files}
+    arrays["head"] = arrays["head"][-1:]
+    if "sim_steps" in arrays:
+        arrays["sim_steps"] = arrays["sim_steps"][-1:]
+    np.savez(path, **arrays)
+    trimmed = dict(capture, frames=1)
+    if isinstance(capture.get("sim_steps"), list):
+        trimmed["sim_steps"] = capture["sim_steps"][-1:]
+    return trimmed
+
+
 def capture_summary(capture):
     """Observer-safe description without the private file path."""
     return {key: capture.get(key) for key in ("frames", "final_sim_step") if isinstance(capture, dict)}
@@ -89,8 +115,15 @@ class HeadFrameRing:
             ]
         return [img for _, img in selected], [step for step, _ in selected]
 
-    def write_history_capture(self, directory, *, before_sim_step=None, exclude_steps=()):
-        """Persist buffered head frames as a private head-only capture npz; None when empty."""
+    def write_history_capture(self, directory, *, before_sim_step=None, exclude_steps=(), step_ticks=None):
+        """Persist buffered head frames as a private head-only capture npz; None when empty.
+
+        ``step_ticks`` (optional, int >= 1): simulator ticks per policy/control step of the recorded ``sim_step``
+        values, stored with the capture (take it from the regular capture of the same call).
+        """
+        if step_ticks is not None and (isinstance(step_ticks, bool) or int(step_ticks) != step_ticks
+                                       or int(step_ticks) < 1):
+            raise ValueError("capture_step_ticks_must_be_positive_int")
         heads, sim_steps = self.snapshot(before_sim_step=before_sim_step, exclude_steps=exclude_steps)
         if not heads:
             return None
@@ -99,11 +132,14 @@ class HeadFrameRing:
         directory = Path(directory)
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / f"head-ring-{uuid.uuid4().hex}.npz"
-        np.savez(path, head=np.stack(heads), sim_steps=np.asarray(sim_steps, dtype=np.int64))
+        ticks = {} if step_ticks is None else {"step_ticks": int(step_ticks)}
+        np.savez(path, head=np.stack(heads), sim_steps=np.asarray(sim_steps, dtype=np.int64),
+                 **{key: np.asarray(value, dtype=np.int64) for key, value in ticks.items()})
         return dict(
             path=str(path),
             frames=len(heads),
             sim_steps=list(sim_steps),
             final_sim_step=sim_steps[-1],
             head_only=True,
+            **ticks,
         )
