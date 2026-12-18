@@ -438,6 +438,17 @@ class Workbench(WorkbenchRoutes):
                     atom_recent_mode=settings.atom_recent_mode,
                     atom_long_term_max=settings.atom_long_term_max,
                     allow_legacy_server=settings.atom_allow_legacy_server)
+                if settings.adapter == "atom" and settings.shadow_grasp:
+                    # A separate client process: shadow inference never touches the delegation's Atom session.
+                    self.harness.shadow_policy = await asyncio.to_thread(XPolicyLabProcessPolicy,
+                        server_url, python=settings.python, timeout_s=settings.timeout_s,
+                        replan_steps=replan_steps(settings), log_path=self.root / "private/wall_oss_shadow.log",
+                        evaluation_id=self.identity["run_id"], trial_id=f"{self.task}-{self.identity['run_id']}-shadow",
+                        adapter=settings.adapter, instruction_levels=settings.instruction_levels,
+                        atom_global_task=settings.atom_global_task,
+                        atom_recent_mode=settings.atom_recent_mode,
+                        atom_long_term_max=settings.atom_long_term_max,
+                        allow_legacy_server=settings.atom_allow_legacy_server)
             rules_text = None                  # the public task rules the task prompt lists (benchmark runs only)
             if benchmark:
                 instruction = self.harness.latest.get("task_instruction")
@@ -1059,6 +1070,8 @@ class Workbench(WorkbenchRoutes):
             await cleanup("policy", lambda: asyncio.to_thread(self.harness.action_policy.close))
         if getattr(self.harness, "delegate_policy", None) is not None:
             await cleanup("delegate_policy", lambda: asyncio.to_thread(self.harness.delegate_policy.close))
+        if getattr(self.harness, "shadow_policy", None) is not None:
+            await cleanup("shadow_policy", lambda: asyncio.to_thread(self.harness.shadow_policy.close))
         await cleanup("session", lambda: asyncio.to_thread(self.session.close))
         if getattr(self.harness,"programs",None):
             await cleanup("programs", lambda: asyncio.to_thread(self.harness.programs.close))

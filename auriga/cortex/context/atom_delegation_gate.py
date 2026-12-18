@@ -395,6 +395,24 @@ EXAMPLES_L1_GRIPPER = [dict(observation_id="obs_1", sub_task="<the step in progr
                                                left_arm_ends_on="open", right_arm_ends_on="none")],
                             subtask_note="<which motions these are and the expected end state>")]
 LEVEL_UPDATES_L1 = ("fixed", "gripper")
+# wall_oss.atom_grasp_snap != off: help of the optional left_grasp_point_m / right_grasp_point_m fields; grasp_point_help
+# fills in the run's cap (atom_grasp_snap_max_shift_m) and gate (atom_grasp_snap_near_m).
+GRASP_POINT_HELP = ("Give it whenever the {side} arm's first motion ends on 'close' (leave it out otherwise): the "
+                    "gripper centre point [x, y, z] in metres (env_origin) at which that gripper should close on the "
+                    "object, measured from the scene (for example the object's grasp point from your 3D perception "
+                    "tools), the same kind of point as grasp_position_m in robot_action. The policy's path is shifted "
+                    "by at most {max_shift_cm} cm so that it reaches this point{gate}.")
+GRASP_POINT_GATE = ", and only when the policy's own grasp position is already within {near_cm} cm of it"
+
+
+def grasp_point_help(side, max_shift_m=0.10, near_m=0.0):
+    """Field help of {side}_grasp_point_m with the run's largest shift and proximity gate (metres; near_m 0 = no gate).
+    With the defaults (0.10, 0) the text is the same as before the cap and the gate existed."""
+    cm = lambda metres: f"{round(float(metres) * 100, 1):g}"
+    gate = GRASP_POINT_GATE.format(near_cm=cm(near_m)) if near_m > 0 else ""
+    return GRASP_POINT_HELP.format(side=side, max_shift_cm=cm(max_shift_m), gate=gate)
+
+
 # wall_oss.atom_l1_post_close_steps > 0 (gripper only): the one sentence added after the motions_done sentence of the tool
 # description and of the startup guidance; with 0 both texts are unchanged.
 POST_CLOSE_L1 = ("When the last motion ends with a gripper closing, the policy keeps running for {post_close} more "

@@ -1162,6 +1162,10 @@ class RoboColiseumSharedFieldSnapshotTests(unittest.TestCase):
                ('wall_oss', 'monitor_adaptive'), ('wall_oss', 'monitor_max_skip_chunks'),
                ('wall_oss', 'monitor_goal_aware'), ('wall_oss', 'monitor_reasoning_effort'),
                ('wall_oss', 'monitor_max_tokens'))
+    # Trajectory fusion, shadow grasp and grasp snap (wall_oss.fusion_mode .. atom_grasp_snap_near_m).
+    FUSION = (('wall_oss', 'fusion_mode'), ('wall_oss', 'fusion_brake_rows'), ('wall_oss', 'shadow_grasp'),
+              ('wall_oss', 'shadow_grasp_seeds'), ('wall_oss', 'atom_grasp_snap'),
+              ('wall_oss', 'atom_grasp_snap_max_shift_m'), ('wall_oss', 'atom_grasp_snap_near_m'))
 
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -1170,7 +1174,8 @@ class RoboColiseumSharedFieldSnapshotTests(unittest.TestCase):
 
     def test_the_rule_covers_exactly_the_shared_fields_in_every_environment(self):
         from auriga.core.config import OMITTED_DEFAULT_FIELDS, OMITTED_DEFAULT_SECTIONS, POLICY_CONFIG_KEPT_DEFAULTS
-        self.assertEqual(OMITTED_DEFAULT_FIELDS, {key: None for key in (*self.DEFAULTS, *self.CONFIDENCE, *self.SYNERGY)})
+        self.assertEqual(OMITTED_DEFAULT_FIELDS, {key: None for key in (*self.DEFAULTS, *self.CONFIDENCE, *self.SYNERGY,
+                                                                     *self.FUSION)})
         self.assertEqual({name: carried for name, (_, carried) in OMITTED_DEFAULT_SECTIONS.items()},
                          {'robocasa': None, 'robocoliseum': 'robocoliseum', 'storage': None})
         self.assertEqual(POLICY_CONFIG_KEPT_DEFAULTS, ('storage', 'model.route_failover'))
@@ -1210,8 +1215,9 @@ class RoboColiseumSharedFieldSnapshotTests(unittest.TestCase):
                 # the unused agent and robocasa sections.
                 previous = Section.to_dict(config)
                 previous.pop('agent'), previous.pop('robocasa')
-                # The confidence and synergy fields did not exist then: omitted at their defaults, the file keeps those bytes.
-                for section, key in (*self.CONFIDENCE, *self.SYNERGY):
+                # The confidence, synergy and fusion fields did not exist then: omitted at their defaults, the file keeps
+                # those bytes.
+                for section, key in (*self.CONFIDENCE, *self.SYNERGY, *self.FUSION):
                     previous[section].pop(key)
                 self.assertEqual(json.dumps(kept, indent=2), json.dumps(previous, indent=2))
                 self.assertEqual(kept['storage'], config.storage.to_dict())

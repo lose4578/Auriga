@@ -254,6 +254,12 @@ def synergy_min_takeover(atom):
     return int(atom[12]) if len(atom) > 12 and atom[11] else 0
 
 
+def grasp_snap(atom):
+    """wall_oss.atom_grasp_snap != off, from an ``atom_settings`` tuple: (largest shift m, proximity gate m), else None
+    (no element 13)."""
+    return tuple(atom[13]) if len(atom) > 13 and atom[13] else None
+
+
 def fixed_budget(gate):
     """Whether the run fixes the per-call budget (max_policy_steps is then not published and is ignored)."""
     spec = GATE_SPECS.get(gate)
@@ -430,6 +436,13 @@ def atom_settings(settings):
         atom += (True,) + ((True,) if atom_l1_whole_step_narrow_own(settings) else ())
     if getattr(settings, "atom_synergy", False):
         atom += (False,) * max(0, 11 - len(atom)) + (True, int(getattr(settings, "monitor_min_takeover_steps", 0)))
+    if gripper and getattr(settings, "atom_grasp_snap", "off") != "off":
+        # wall_oss.atom_grasp_snap != off adds element 13 (the grasp point fields): (largest shift in metres, proximity
+        # gate in metres, 0 = none), stated in the field help; elements 9..12 are padded with their off values when the
+        # options above are off. Absent otherwise (see grasp_snap).
+        atom += (False, False, False, 0)[max(0, len(atom) - 9):] + (
+            (float(getattr(settings, "atom_grasp_snap_max_shift_m", 0.10)),
+             float(getattr(settings, "atom_grasp_snap_near_m", 0.0))),)
     return atom
 
 

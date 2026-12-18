@@ -788,6 +788,31 @@ class WallOssConfig(Section):
     # trigger in the last rows of a chunk is confirmed at the chunk's last executed row and the next motion starts at
     # the chunk end (earlier-harness timing), and an unconfirmed measured-jaw close is recorded but not deferred.
     atom_l1_settle_within_chunk: bool = option(True)
+    # adapter atom: trajectory fusion v0 (runtime/policy/trajectory_fusion.py). 'off' = nothing; 'shadow' = record a
+    # geometric summary of every executed chunk and the brake tail a hand-back would get, without executing it;
+    # 'exec' = as shadow, and the brake tail (fusion_brake_rows predicted rows re-timed to decelerate) is executed
+    # before the call returns after a supervisor verdict, the step budget or the last motion. The planner-facing
+    # receipt is the same in every mode.
+    fusion_mode: str = option('off', choices=('off', 'shadow', 'exec'))
+    fusion_brake_rows: int = option(4, minimum=1, maximum=8)
+    # adapter atom: shadow Atom inference before every actor BatchAction that closes an open gripper or opens a closed
+    # one (runtime/policy/shadow_grasp.py), with shadow_grasp_seeds samples, through a second policy client; nothing
+    # it predicts is executed and the actor sees nothing of it. Data for the stage-2 grasp refiner.
+    shadow_grasp: bool = option(False)
+    # gate atom_l1_v1 with atom_level_updates = gripper: grasp snap (runtime/policy/trajectory_fusion.snap_rows). 'off'
+    # = nothing; 'shadow' = robot_policy_delegate offers left_grasp_point_m / right_grasp_point_m (the actor's grasp
+    # centre for an arm whose first motion ends on close) and every chunk records the shift it would get; 'exec' = as
+    # shadow, and the arm's executed rows of the first motion are shifted so that the policy's grasp row reaches that
+    # point (capped at atom_grasp_snap_max_shift_m; orientation and gripper unchanged). The field help states the cap
+    # and the gate (atom_delegation_gate.grasp_point_help).
+    atom_grasp_snap: str = option('off', choices=('off', 'shadow', 'exec'))
+    # atom_grasp_snap: largest shift applied (metres), and the gate: shift only when the policy's predicted grasp row is
+    # already within this distance of the actor's point (0 = always). A/B 2026-12-09 (atom-bench coarse60, 119 pairs):
+    # shifts above about 2 cm lowered the first-grasp close rate (87% -> 77%), shifts below 2 cm did not.
+    atom_grasp_snap_max_shift_m: float = option(0.10, minimum=0.0, maximum=0.2)
+    atom_grasp_snap_near_m: float = option(0.0, minimum=0.0, maximum=0.5)
+    shadow_grasp_seeds: int = option(2, minimum=1, maximum=4)
+    # fusion_mode .. shadow_grasp_seeds are omitted from snapshots at their defaults (OMITTED_DEFAULT_FIELDS).
     # Two behaviours of the earlier harness (0a55aaf), the defaults with atom_level_updates = gripper (min motions 2,
     # hold steps 24; configs/atom-l1-single-motion.json selects 1 and 0). Other modes keep these defaults and their
     # texts are those of a single motion.
@@ -1613,7 +1638,14 @@ OMITTED_DEFAULT_FIELDS = {('model', 'route_failover'): None, ('wall_oss', 'atom_
                           ('wall_oss', 'monitor_max_skip_chunks'): None,
                           ('wall_oss', 'monitor_goal_aware'): None,
                           ('wall_oss', 'monitor_reasoning_effort'): None,
-                          ('wall_oss', 'monitor_max_tokens'): None}
+                          ('wall_oss', 'monitor_max_tokens'): None,
+                          ('wall_oss', 'fusion_mode'): None,
+                          ('wall_oss', 'fusion_brake_rows'): None,
+                          ('wall_oss', 'shadow_grasp'): None,
+                          ('wall_oss', 'shadow_grasp_seeds'): None,
+                          ('wall_oss', 'atom_grasp_snap'): None,
+                          ('wall_oss', 'atom_grasp_snap_max_shift_m'): None,
+                          ('wall_oss', 'atom_grasp_snap_near_m'): None}
 # What a RoboColiseum policy-config.json keeps at its defaults too (Config.to_dict(keep=...); written by
 # apps/robocoliseum/runner.py and apps/robocoliseum_hosted/episode.py): the gateway's Config.load layers
 # configs/auriga.json and configs/auriga.local.json under that file, so writing these out keeps a host file's storage
@@ -1747,6 +1779,13 @@ class Config(Section):
         if self.wall_oss.atom_l1_physical_close_check and (self.wall_oss.gate != 'atom_l1_v1'
                                                            or self.wall_oss.atom_level_updates != 'gripper'):
             raise ConfigError('wall_oss_atom_l1_physical_close_check_requires_gate_atom_l1_v1_and_atom_level_updates_gripper')
+        if (self.wall_oss.fusion_mode != 'off' or self.wall_oss.fusion_brake_rows != 4) and self.wall_oss.adapter != 'atom':
+            raise ConfigError('wall_oss_fusion_requires_adapter_atom')
+        if self.wall_oss.atom_grasp_snap != 'off' and (self.wall_oss.gate != 'atom_l1_v1'
+                                                       or self.wall_oss.atom_level_updates != 'gripper'):
+            raise ConfigError('wall_oss_atom_grasp_snap_requires_gate_atom_l1_v1_and_atom_level_updates_gripper')
+        if (self.wall_oss.shadow_grasp or self.wall_oss.shadow_grasp_seeds != 2) and self.wall_oss.adapter != 'atom':
+            raise ConfigError('wall_oss_shadow_grasp_requires_adapter_atom')
         if not self.wall_oss.atom_l1_settle_within_chunk and (self.wall_oss.gate != 'atom_l1_v1'
                                                               or self.wall_oss.atom_level_updates != 'gripper'):
             raise ConfigError('wall_oss_atom_l1_settle_within_chunk_requires_gate_atom_l1_v1_and_atom_level_updates_gripper')

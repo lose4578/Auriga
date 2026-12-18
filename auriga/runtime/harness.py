@@ -208,6 +208,9 @@ class Harness:
         self.action_policy = None
         # Optional whole-subtask policy (features.wall_oss); see runtime/policy/delegation.py.
         self.delegate_policy = None
+        # wall_oss.shadow_grasp: a second Atom client used only for shadow inference at the actor's grasps
+        # (runtime/policy/shadow_grasp.py); None when off.
+        self.shadow_policy = None
         # Camera supervisor of a delegation (gate pickplace_v9); created lazily from wall_oss.monitor_* unless injected.
         self.delegate_monitor = None
         # Lightweight 64-frame head-camera ring buffer across IK actions for Atom Recent view continuity.
@@ -524,6 +527,16 @@ class Harness:
         native policy-input capture returned by an EEChunkAction is appended to
         it instead of entering the receipt, the store or any actor projection.
         """
+        if self.shadow_policy is not None and action.get("type") == "BatchAction":
+            # wall_oss.shadow_grasp: Atom predicts from the state before the actor's grasp / release; never executed.
+            try:
+                from .policy import shadow_grasp
+                from .policy.delegation import _latest_robot_state
+                shadow_grasp.run(self, action, correlation, _latest_robot_state(self))
+            except Exception as error:
+                self.store.event("fusion.shadow_grasp_failed", dict(action_id=action.get("action_id"),
+                                 error=f"{type(error).__name__}: {str(error)[:300]}"), correlation,
+                                 source="policy_delegation")
         result = self._execute(action, correlation, policy_capture=policy_capture)
         if (action.get("type") != "EEChunkAction"
                 and isinstance(result, dict)
