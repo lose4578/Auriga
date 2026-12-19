@@ -795,6 +795,7 @@ class WallOssConfig(Section):
     # receipt is the same in every mode.
     fusion_mode: str = option('off', choices=('off', 'shadow', 'exec'))
     fusion_brake_rows: int = option(4, minimum=1, maximum=8)
+    fusion_brake_on_takeover: bool = True
     # adapter atom: shadow Atom inference before every actor BatchAction that closes an open gripper or opens a closed
     # one (runtime/policy/shadow_grasp.py), with shadow_grasp_seeds samples, through a second policy client; nothing
     # it predicts is executed and the actor sees nothing of it. Data for the stage-2 grasp refiner.
@@ -893,6 +894,12 @@ class WallOssConfig(Section):
     # Defaults (T=1.0, b=0.0) are the identity map. Omitted at default.
     atom_mc_calibration_temperature: float = option(1.0, minimum=0.05, maximum=20.0)
     atom_mc_calibration_bias: float = option(0.0, minimum=-20.0, maximum=20.0)
+    # Judge-specific S3b logistic hazard normalization priors (defaults match legacy 70k Judge; override when deploying
+    # calibrated 100k Judges so z_hazard is not biased by 70k's +0.9817 raw logit mean). Omitted at default.
+    atom_mc_hazard_logit_mean: float = option(0.9817, minimum=-20.0, maximum=20.0)
+    atom_mc_hazard_logit_std: float = option(2.1920, minimum=0.05, maximum=20.0)
+    atom_mc_hazard_drop_mean: float = option(0.0984, minimum=0.0, maximum=1.0)
+    atom_mc_hazard_drop_std: float = option(0.1993, minimum=0.01, maximum=2.0)
     # Optional soft-warning confidence band [atom_mc_min_probability, atom_mc_soft_warn_probability): delegations in
     # this band are admitted with shortened replan horizon and mandatory visual check rather than hard-rejected.
     atom_mc_soft_warn_probability: float | None = option(None, minimum=0.0, maximum=1.0)
@@ -934,6 +941,10 @@ class WallOssConfig(Section):
     # Adaptive high-confidence step budget extension multiplier (1.0 disables; 1.5 extends 144 -> 216 steps once when
     # execution is healthy and episode reserve allows). Omitted at default.
     atom_adaptive_budget_multiplier: float = option(1.0, minimum=1.0, maximum=3.0)
+    # Gate M5 adaptive budget extension on calibrated probability (>= atom_adaptive_budget_min_confidence, or
+    # atom_mc_soft_warn_probability when None) instead of legacy hardcoded raw q_l2 >= 0.45. Omitted at default.
+    atom_adaptive_budget_use_calibrated: bool = False
+    atom_adaptive_budget_min_confidence: float | None = option(None, minimum=0.0, maximum=1.0)
     # System 2 <-> Action Model Pareto frontier tier (None = default unbounded Synergy behavior):
     # - 'balanced': moderate LLM budget + whole_step batching;
     # - 'vla_primary': tight LLM budget prioritizing VLA delegation with short terminal fixes only;
@@ -1663,6 +1674,10 @@ OMITTED_DEFAULT_FIELDS = {('model', 'route_failover'): None, ('wall_oss', 'atom_
                           ('wall_oss', 'atom_mc_remaining_steps_cap'): None,
                           ('wall_oss', 'atom_mc_calibration_temperature'): None,
                           ('wall_oss', 'atom_mc_calibration_bias'): None,
+                          ('wall_oss', 'atom_mc_hazard_logit_mean'): None,
+                          ('wall_oss', 'atom_mc_hazard_logit_std'): None,
+                          ('wall_oss', 'atom_mc_hazard_drop_mean'): None,
+                          ('wall_oss', 'atom_mc_hazard_drop_std'): None,
                           ('wall_oss', 'atom_mc_soft_warn_probability'): None,
                           ('wall_oss', 'atom_dynamic_replan_min_steps'): None,
                           ('wall_oss', 'atom_kinematic_stall_guard'): None,
@@ -1679,11 +1694,14 @@ OMITTED_DEFAULT_FIELDS = {('model', 'route_failover'): None, ('wall_oss', 'atom_
                           ('wall_oss', 'atom_empty_close_retry_max'): None,
                           ('wall_oss', 'atom_empty_close_lift_m'): None,
                           ('wall_oss', 'atom_adaptive_budget_multiplier'): None,
+                          ('wall_oss', 'atom_adaptive_budget_use_calibrated'): None,
+                          ('wall_oss', 'atom_adaptive_budget_min_confidence'): None,
                           ('wall_oss', 'atom_pareto_tier'): None,
                           ('wall_oss', 'atom_max_actor_calls'): None,
                           ('wall_oss', 'atom_finalize_on_call_cap'): None,
                           ('wall_oss', 'fusion_mode'): None,
                           ('wall_oss', 'fusion_brake_rows'): None,
+                          ('wall_oss', 'fusion_brake_on_takeover'): None,
                           ('wall_oss', 'shadow_grasp'): None,
                           ('wall_oss', 'shadow_grasp_seeds'): None,
                           ('wall_oss', 'atom_grasp_snap'): None,
@@ -1822,7 +1840,8 @@ class Config(Section):
         if self.wall_oss.atom_l1_physical_close_check and (self.wall_oss.gate != 'atom_l1_v1'
                                                            or self.wall_oss.atom_level_updates != 'gripper'):
             raise ConfigError('wall_oss_atom_l1_physical_close_check_requires_gate_atom_l1_v1_and_atom_level_updates_gripper')
-        if (self.wall_oss.fusion_mode != 'off' or self.wall_oss.fusion_brake_rows != 4) and self.wall_oss.adapter != 'atom':
+        if ((self.wall_oss.fusion_mode != 'off' or self.wall_oss.fusion_brake_rows != 4
+                or not self.wall_oss.fusion_brake_on_takeover) and self.wall_oss.adapter != 'atom'):
             raise ConfigError('wall_oss_fusion_requires_adapter_atom')
         if self.wall_oss.atom_grasp_snap != 'off' and (self.wall_oss.gate != 'atom_l1_v1'
                                                        or self.wall_oss.atom_level_updates != 'gripper'):

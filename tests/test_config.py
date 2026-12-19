@@ -1157,6 +1157,8 @@ class RoboColiseumSharedFieldSnapshotTests(unittest.TestCase):
                ('wall_oss', 'atom_invalidate_memory_on_manual_action'),
                ('wall_oss', 'atom_mc_remaining_steps_mode'), ('wall_oss', 'atom_mc_remaining_steps_cap'),
                ('wall_oss', 'atom_mc_calibration_temperature'), ('wall_oss', 'atom_mc_calibration_bias'),
+               ('wall_oss', 'atom_mc_hazard_logit_mean'), ('wall_oss', 'atom_mc_hazard_logit_std'),
+               ('wall_oss', 'atom_mc_hazard_drop_mean'), ('wall_oss', 'atom_mc_hazard_drop_std'),
                ('wall_oss', 'atom_mc_soft_warn_probability'), ('wall_oss', 'atom_dynamic_replan_min_steps'),
                ('wall_oss', 'atom_kinematic_stall_guard'), ('wall_oss', 'monitor_min_takeover_steps'),
                ('wall_oss', 'monitor_adaptive'), ('wall_oss', 'monitor_max_skip_chunks'),
@@ -1166,10 +1168,13 @@ class RoboColiseumSharedFieldSnapshotTests(unittest.TestCase):
                ('wall_oss', 'atom_arm_conflict_min_disp_m'), ('wall_oss', 'atom_arm_conflict_ratio'),
                ('wall_oss', 'atom_empty_close_retry_max'), ('wall_oss', 'atom_empty_close_lift_m'),
                ('wall_oss', 'atom_adaptive_budget_multiplier'),
+               ('wall_oss', 'atom_adaptive_budget_use_calibrated'),
+               ('wall_oss', 'atom_adaptive_budget_min_confidence'),
                ('wall_oss', 'atom_pareto_tier'), ('wall_oss', 'atom_max_actor_calls'),
                ('wall_oss', 'atom_finalize_on_call_cap'))
     # Trajectory fusion, shadow grasp and grasp snap (wall_oss.fusion_mode .. atom_grasp_snap_near_m).
-    FUSION = (('wall_oss', 'fusion_mode'), ('wall_oss', 'fusion_brake_rows'), ('wall_oss', 'shadow_grasp'),
+    FUSION = (('wall_oss', 'fusion_mode'), ('wall_oss', 'fusion_brake_rows'),
+              ('wall_oss', 'fusion_brake_on_takeover'), ('wall_oss', 'shadow_grasp'),
               ('wall_oss', 'shadow_grasp_seeds'), ('wall_oss', 'atom_grasp_snap'),
               ('wall_oss', 'atom_grasp_snap_max_shift_m'), ('wall_oss', 'atom_grasp_snap_near_m'))
 

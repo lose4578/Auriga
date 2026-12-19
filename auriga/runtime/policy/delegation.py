@@ -1247,6 +1247,10 @@ def _closed_loop(harness, policy, settings, public, task_id, correlation, task_i
     passive_lock_summary = None
     cal_temp = float(getattr(settings, "atom_mc_calibration_temperature", 1.0))
     cal_bias = float(getattr(settings, "atom_mc_calibration_bias", 0.0))
+    haz_logit_mean = float(getattr(settings, "atom_mc_hazard_logit_mean", 0.9817))
+    haz_logit_std = float(getattr(settings, "atom_mc_hazard_logit_std", 2.1920))
+    haz_drop_mean = float(getattr(settings, "atom_mc_hazard_drop_mean", 0.0984))
+    haz_drop_std = float(getattr(settings, "atom_mc_hazard_drop_std", 0.1993))
     mc_rem_mode = getattr(settings, "atom_mc_remaining_steps_mode", "native")
     mc_rem_cap = int(getattr(settings, "atom_mc_remaining_steps_cap", 500))
     calibrated_mode = (cal_temp != 1.0 or cal_bias != 0.0 or mc_rem_mode != "native"
@@ -1365,7 +1369,19 @@ def _closed_loop(harness, policy, settings, public, task_id, correlation, task_i
                 extra_budget = (int(round((adaptive_budget_mult - 1.0) * settings.call_budget_max_steps))
                                 if adaptive_budget_mult > 1.0 else 0)
                 mc_thresh_cfg = getattr(settings, "atom_mc_min_probability", None) if atom else None
-                mc_healthy = (mc_thresh_cfg is None) or (last_raw_q is not None and last_raw_q >= ADAPTIVE_BUDGET_MIN_RAW_Q)
+                use_cal_budget = bool(getattr(settings, "atom_adaptive_budget_use_calibrated", False))
+                cfg_budget_min = getattr(settings, "atom_adaptive_budget_min_confidence", None)
+                if mc_thresh_cfg is None:
+                    mc_healthy = True
+                elif use_cal_budget:
+                    eff_budget_min = (
+                        float(cfg_budget_min) if cfg_budget_min is not None
+                        else float(getattr(settings, "atom_mc_soft_warn_probability", None) or ADAPTIVE_BUDGET_MIN_RAW_Q)
+                    )
+                    mc_healthy = last_calibrated_p is not None and last_calibrated_p >= eff_budget_min
+                else:
+                    eff_budget_min = float(cfg_budget_min) if cfg_budget_min is not None else ADAPTIVE_BUDGET_MIN_RAW_Q
+                    mc_healthy = last_raw_q is not None and last_raw_q >= eff_budget_min
                 native_now = harness.action_budget().get("native_steps_remaining")
                 if isinstance(native_now, int):
                     ref_native = native_start if isinstance(native_start, int) else (native_now + steps)
@@ -1383,6 +1399,7 @@ def _closed_loop(harness, policy, settings, public, task_id, correlation, task_i
                     harness.store.event("policy_delegation.adaptive_budget_extended", dict(
                         delegation_id=delegation_id, policy_steps=steps, extended_steps=extra_budget,
                         new_budget=budget, max_p_hazard=round(max_p_hazard, 4), last_q_l2=last_raw_q,
+                        last_calibrated_p=(round(last_calibrated_p, 6) if last_calibrated_p is not None else None),
                         native_steps_remaining=native_now,
                     ), correlation, source="policy_delegation")
                 else:
@@ -1796,6 +1813,10 @@ def _closed_loop(harness, policy, settings, public, task_id, correlation, task_i
                     q_start_raw=first_raw_q,
                     prev_end_vel=prev_end_vel,
                     ode_vel_cv=ode_cv,
+                    mc_logit_mean=haz_logit_mean,
+                    mc_logit_std=haz_logit_std,
+                    mc_drop_mean=haz_drop_mean,
+                    mc_drop_std=haz_drop_std,
                 )
                 if chunk_health.get("ode_vel_cv") is not None:
                     ode_vel_cv_values.append(float(chunk_health["ode_vel_cv"]))
@@ -2157,8 +2178,9 @@ def _closed_loop(harness, policy, settings, public, task_id, correlation, task_i
             if not sink:
                 stop = ("policy_input_unavailable", "chunk_returned_no_policy_capture")
                 break
+        brake_on_takeover = bool(getattr(settings, "fusion_brake_on_takeover", True))
         if (last_predicted is not None and stop is not None
-                and trajectory_fusion.brake_applies(fusion_mode, stop[0])):
+                and trajectory_fusion.brake_applies(fusion_mode, stop[0], brake_on_takeover=brake_on_takeover)):
             fusion = _fusion_brake(harness, settings, fusion_mode, delegation_id, last_predicted, last_executed,
                                    stop[0], correlation)
         loop_ended = True

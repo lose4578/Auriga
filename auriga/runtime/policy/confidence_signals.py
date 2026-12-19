@@ -161,7 +161,9 @@ def extract_handoff_state(robot_state):
 
 def assess_chunk_health(rows, active_arms, *, chunk_ik=None, robot_state_before=None,
                         robot_state_after=None, prev_q=None, curr_q=None,
-                        q_raw=None, q_start_raw=None, prev_end_vel=None, ode_vel_cv=None):
+                        q_raw=None, q_start_raw=None, prev_end_vel=None, ode_vel_cv=None,
+                        mc_logit_mean=0.9817, mc_logit_std=2.1920,
+                        mc_drop_mean=0.0984, mc_drop_std=0.1993):
     """Compute universal zero-cost kinematic health metrics, hazard flags, and S3b hazard probability.
 
     Monitors:
@@ -281,16 +283,20 @@ def assess_chunk_health(rows, active_arms, *, chunk_ik=None, robot_state_before=
 
     # S3b compact 7-feature active-arm hazard probability (falls back to neutral MC means if unscored -> S2b physics).
     # Clip q_drop_start at 0.0 (matching S3b training definition max(0, q_start - q)): rising confidence never inflates hazard.
-    logit_q_val = _logit(q_raw) if q_raw is not None else 0.9817
+    l_mean = float(mc_logit_mean)
+    l_std = max(0.05, float(mc_logit_std))
+    d_mean = float(mc_drop_mean)
+    d_std = max(0.01, float(mc_drop_std))
+    logit_q_val = _logit(q_raw) if q_raw is not None else l_mean
     q_drop_start = (max(0.0, float(q_start_raw) - float(q_raw))
-                    if (q_start_raw is not None and q_raw is not None) else 0.0984)
+                    if (q_start_raw is not None and q_raw is not None) else d_mean)
     min_straight = min(straightnesses.values()) if straightnesses else 0.6297
     jaw_anom = 1.0 if (aperture_slip or empty_close) else 0.0
     err_val = meas_err_m if meas_err_m is not None else 0.0091
     z_hazard = (
         -1.9835
-        - 0.4163 * ((logit_q_val - 0.9817) / 2.1920)
-        - 0.1242 * ((q_drop_start - 0.0984) / 0.1993)
+        - 0.4163 * ((logit_q_val - l_mean) / l_std)
+        - 0.1242 * ((q_drop_start - d_mean) / d_std)
         + 0.1660 * (((1.0 - min_straight) - 0.3703) / 0.2569)
         + 0.2682 * (((1.0 if vel_flip else 0.0) - 0.1613) / 0.3678)
         + 0.2717 * (((1.0 if stalled_3cm else 0.0) - 0.1035) / 0.3046)

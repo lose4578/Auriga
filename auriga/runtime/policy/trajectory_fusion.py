@@ -126,8 +126,12 @@ def brake_rows(predicted, executed, k=4):
     return rows, info
 
 
-def brake_applies(mode, stop_reason):
-    return mode in ("shadow", "exec") and stop_reason in BRAKE_STOP_REASONS
+def brake_applies(mode, stop_reason, *, brake_on_takeover=True):
+    if mode not in ("shadow", "exec") or stop_reason not in BRAKE_STOP_REASONS:
+        return False
+    if stop_reason == "monitor_takeover" and not brake_on_takeover:
+        return False
+    return True
 
 
 # Grasp snap (wall_oss.atom_grasp_snap): link6 is TCP_OFFSET_M behind the grasp centre along the gripper's +x axis.
