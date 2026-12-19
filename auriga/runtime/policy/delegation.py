@@ -1147,6 +1147,25 @@ def _mc_record(index, prediction, current, settings, tracker, motion_index, atom
     return record
 
 
+def _same_instruction_text(a, b):
+    return " ".join(str(a).split()).rstrip(".").casefold() == " ".join(str(b).split()).rstrip(".").casefold()
+
+
+def _has_current_l2(settings, active_instruction, task_instruction, current):
+    """True when the Atom request carries a current L2 Sub Task that MCJudge can score."""
+    levels = getattr(settings, "instruction_levels", "l3_l2")
+    if levels == "model_choice":
+        sub = current.get("sub_task") if isinstance(current, dict) else None
+        return isinstance(sub, str) and bool(sub.strip())
+    if levels == "l3":
+        return False
+    if not isinstance(active_instruction, str) or not active_instruction.strip():
+        return False
+    if not isinstance(task_instruction, str) or not task_instruction.strip():
+        return False
+    return not _same_instruction_text(active_instruction, task_instruction)
+
+
 def _closed_loop(harness, policy, settings, public, task_id, correlation, task_instruction=None, atom=False, wired=None,
                  motions=None, ends=None, holds=None):
     delegation_id = public["delegation_id"]
@@ -1414,7 +1433,9 @@ def _closed_loop(harness, policy, settings, public, task_id, correlation, task_i
                 break
             mc_rem_sent = None
             paths = [capture_path(item) for item in pending]
-            threshold = settings.atom_mc_min_probability if atom else None
+            threshold = (settings.atom_mc_min_probability
+                         if (atom and _has_current_l2(settings, active_instruction, task_instruction, current))
+                         else None)
             eff_threshold = (call_min_confidence if (threshold is not None and call_min_confidence is not None)
                              else threshold)
             mc = {}
@@ -1448,7 +1469,7 @@ def _closed_loop(harness, policy, settings, public, task_id, correlation, task_i
                 p_cal = calibrate_probability(q, temperature=cal_temp, logit_bias=cal_bias)
                 prev_calibrated_p = last_calibrated_p
                 last_calibrated_p = p_cal
-            if mc_log is not None:
+            if mc_log is not None and threshold is not None:
                 rec = _mc_record(index, prediction, current, settings, tracker, motion_index, atom_updates,
                                  calibrated_p=p_cal, remaining_steps=mc_rem_sent,
                                  calibrated_mode=calibrated_mode)

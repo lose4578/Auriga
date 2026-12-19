@@ -118,5 +118,50 @@ class CalibratedAdaptiveBudgetCheck(unittest.TestCase):
         self.assertAlmostEqual(cfg.wall_oss.atom_mc_calibration_bias, 0.65)
 
 
+class MacroL3L2WholeTaskMcFallbackCheck(DelegationFixture):
+    def test_l3_l2_whole_task_skips_mc_scoring_while_subtask_scores(self):
+        from test_atom_delegate import RecordingPolicy, STEP
+
+        class L2OnlyScoredPolicy(RecordingPolicy):
+            def __init__(self):
+                super().__init__()
+                self.mc_calls = []
+
+            def infer(self, capture_paths, instruction, task_instruction="<not passed>", **mc):
+                self.mc_calls.append(dict(mc))
+                out = super().infer(capture_paths, instruction, task_instruction)
+                if "mc_remaining_steps" in mc:
+                    out = dict(out, q_l2=0.85, l3_sent=True)
+                return out
+
+        def make_harness(pol):
+            h, _ = self.harness(
+                temporary(self), pol,
+                wall_oss=dict(
+                    adapter="atom", gate="pickplace_v9", instruction_levels="l3_l2",
+                    replan_steps=16, atom_mc_min_probability=0.25, atom_mc_prompt="as_sent",
+                ),
+            )
+            h.delegate_monitor = FakeMonitor([])
+            return h
+
+        # 1) Whole-episode instruction == native task_instruction (no L2 subtask): executes cleanly without mc kwargs.
+        policy_whole = L2OnlyScoredPolicy()
+        h_whole = make_harness(policy_whole)
+        native = h_whole.actor_presentation.present_text(h_whole.latest["task_instruction"]).strip()
+        whole = self.delegate(h_whole, instruction=native, max_policy_steps=16)
+        self.assertTrue(whole.success, whole.data)
+        self.assertEqual(whole.data["receipt"]["stop_reason"], "max_policy_steps")
+        self.assertEqual(policy_whole.mc_calls[0], {})
+
+        # 2) Distinct L2 subtask instruction != native: sends mc_remaining_steps + mc_prompt='as_sent' and records q_l2.
+        policy_sub = L2OnlyScoredPolicy()
+        h_sub = make_harness(policy_sub)
+        sub = self.delegate(h_sub, instruction=STEP, max_policy_steps=16)
+        self.assertTrue(sub.success, sub.data)
+        self.assertEqual(policy_sub.mc_calls[0].get("mc_prompt"), "as_sent")
+        self.assertEqual(sub.data["receipt"]["atom_mc"]["q_l2_first"], 0.85)
+
+
 if __name__ == "__main__":
     unittest.main()
