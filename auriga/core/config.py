@@ -960,6 +960,10 @@ class WallOssConfig(Section):
     # until native_episode.ended == True and close model admission so scoring preserves the true native score without
     # task_limit penalties. Omitted from snapshots at default.
     atom_finalize_on_call_cap: bool = False
+    # When True alongside atom_finalize_on_call_cap, hitting atom_max_actor_calls hands the remaining native steps
+    # over to zero-LLM Pure-VLA L3 closed-loop execution before final stationary tail settlement instead of freezing
+    # immediately in stationary hold. Omitted at default.
+    atom_finalize_vla_fallback: bool = False
 
 
 @dataclass(frozen=True)
@@ -1699,6 +1703,7 @@ OMITTED_DEFAULT_FIELDS = {('model', 'route_failover'): None, ('wall_oss', 'atom_
                           ('wall_oss', 'atom_pareto_tier'): None,
                           ('wall_oss', 'atom_max_actor_calls'): None,
                           ('wall_oss', 'atom_finalize_on_call_cap'): None,
+                          ('wall_oss', 'atom_finalize_vla_fallback'): None,
                           ('wall_oss', 'fusion_mode'): None,
                           ('wall_oss', 'fusion_brake_rows'): None,
                           ('wall_oss', 'fusion_brake_on_takeover'): None,
@@ -1885,6 +1890,8 @@ class Config(Section):
             raise ConfigError('wall_oss_atom_max_actor_calls_requires_adapter_atom')
         if self.wall_oss.atom_finalize_on_call_cap and self.wall_oss.atom_max_actor_calls is None:
             raise ConfigError('wall_oss_atom_finalize_on_call_cap_requires_atom_max_actor_calls')
+        if self.wall_oss.atom_finalize_vla_fallback and not self.wall_oss.atom_finalize_on_call_cap:
+            raise ConfigError('wall_oss_atom_finalize_vla_fallback_requires_atom_finalize_on_call_cap')
         if self.wall_oss.atom_mc_soft_warn_probability is not None:
             if self.wall_oss.atom_mc_min_probability is None:
                 raise ConfigError('atom_mc_soft_warn_probability_requires_atom_mc_min_probability')

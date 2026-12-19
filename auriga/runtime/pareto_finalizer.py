@@ -132,12 +132,30 @@ def finalize_to_native_terminal(harness, *, reason="atom_pareto_call_cap", corre
     return_home_attempted = False
     return_home_skipped_holding = False
     return_home_steps = 0
+    vla_fallback_attempted = False
+    vla_fallback_steps = 0
     hold_chunks = 0
     hold_steps_executed = 0
 
     with harness._finalize_lock:
+        if getattr(harness, "model_proxy", None) is not None and harness.model_admission_closure is None:
+            harness._close_model_admission("atom_pareto_call_cap_finalized")
         if (not harness.native_ended() and harness.accepting
                 and not harness.cancel.is_set() and harness.latest is not None):
+            # Step 0 (optional zero-LLM Pure-VLA L3 fallback on call-cap): continue manipulation via native Global Task
+            # before settling any residual tail steps.
+            if (getattr(settings, "atom_finalize_vla_fallback", False)
+                    and reason == "atom_pareto_call_cap"
+                    and not getattr(harness, "_pareto_vla_fallback_attempted", False)):
+                harness._pareto_vla_fallback_attempted = True
+                vla_fallback_attempted = True
+                try:
+                    from .policy.delegation import run_zero_llm_l3_fallback
+                    vla_fallback_steps = int(run_zero_llm_l3_fallback(harness, correlation=correlation) or 0)
+                except Exception as exc:
+                    vla_fallback_steps = 0
+                    harness.store.event("pareto.vla_fallback_error", dict(error=f"{type(exc).__name__}: {exc}"[:300]),
+                                        correlation or {}, world_kind="internal", source="pareto_finalizer")
             # Step 1 (oneturn_vla only): optional smooth return-home strictly when BOTH arms are empty/open.
             initial_poses = getattr(harness, "_initial_arm_poses", None)
             if (tier == "oneturn_vla" and harness.native_action_count > 0
@@ -247,6 +265,8 @@ def finalize_to_native_terminal(harness, *, reason="atom_pareto_call_cap", corre
             pareto_tier=tier,
             completed_actor_calls=harness.completed_actor_calls(),
             max_actor_calls=max_calls,
+            vla_fallback_attempted=vla_fallback_attempted,
+            vla_fallback_steps=vla_fallback_steps,
             return_home_attempted=return_home_attempted,
             return_home_skipped_holding=return_home_skipped_holding,
             return_home_steps=return_home_steps,

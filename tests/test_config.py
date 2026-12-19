@@ -1171,7 +1171,7 @@ class RoboColiseumSharedFieldSnapshotTests(unittest.TestCase):
                ('wall_oss', 'atom_adaptive_budget_use_calibrated'),
                ('wall_oss', 'atom_adaptive_budget_min_confidence'),
                ('wall_oss', 'atom_pareto_tier'), ('wall_oss', 'atom_max_actor_calls'),
-               ('wall_oss', 'atom_finalize_on_call_cap'))
+               ('wall_oss', 'atom_finalize_on_call_cap'), ('wall_oss', 'atom_finalize_vla_fallback'))
     # Trajectory fusion, shadow grasp and grasp snap (wall_oss.fusion_mode .. atom_grasp_snap_near_m).
     FUSION = (('wall_oss', 'fusion_mode'), ('wall_oss', 'fusion_brake_rows'),
               ('wall_oss', 'fusion_brake_on_takeover'), ('wall_oss', 'shadow_grasp'),

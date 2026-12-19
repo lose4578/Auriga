@@ -163,5 +163,29 @@ class MacroL3L2WholeTaskMcFallbackCheck(DelegationFixture):
         self.assertEqual(sub.data["receipt"]["atom_mc"]["q_l2_first"], 0.85)
 
 
+class ParetoVlaFallbackFinalizerCheck(DelegationFixture):
+    def test_vla_fallback_executes_remaining_steps_with_zero_monitor_calls(self):
+        from test_atom_delegate import RecordingPolicy
+
+        policy = RecordingPolicy()
+        harness, robot = self.harness(
+            temporary(self), policy,
+            wall_oss=dict(
+                adapter="atom", gate="pickplace_v9", instruction_levels="l3_l2",
+                replan_steps=16, atom_pareto_tier="vla_primary",
+                atom_max_actor_calls=2, atom_finalize_on_call_cap=True,
+                atom_finalize_vla_fallback=True,
+            ),
+            step_limit=48,
+        )
+        mon = FakeMonitor(["normal", "normal", "normal"])
+        harness.delegate_monitor = mon
+        summary = harness.finalize_to_native_terminal(reason="atom_pareto_call_cap")
+        self.assertTrue(summary["vla_fallback_attempted"])
+        self.assertEqual(summary["vla_fallback_steps"], 48)
+        self.assertEqual(len(mon.calls), 0)
+        self.assertEqual(len(robot.received), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

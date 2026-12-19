@@ -27,7 +27,7 @@ import json
 import math
 import time
 
-from ...core.contracts import canonical, digest
+from ...core.contracts import canonical, digest, new_id
 from ...core.presentation.feedback_delivery import execution_unconfirmed
 from ...core.tool_output import StructuredText, ToolResponse, output_contract_error
 from ...cortex.context import atom_delegation_gate
@@ -2504,6 +2504,78 @@ def _supervise(harness, supervisor, settings, public, steps, head_history, monit
                                     f"{steps}) that the policy is not completing the instruction: "
                                     f"{result.get('reason') or ''}")
     return None
+
+
+def run_zero_llm_l3_fallback(harness, *, correlation=None):
+    """Zero-token Pure-VLA L3 closed-loop fallback when Pareto call-cap finalizer takes over."""
+    from dataclasses import replace
+
+    policy = getattr(harness, "delegate_policy", None)
+    settings = getattr(harness.config, "wall_oss", None)
+    if (policy is None or settings is None or getattr(settings, "adapter", "wallx") != "atom"
+            or harness.latest is None or harness.native_ended() or not harness.accepting or harness.cancel.is_set()):
+        return 0
+    rem = harness.action_budget().get("native_steps_remaining")
+    if not isinstance(rem, int) or rem <= 0:
+        return 0
+    native = harness.latest.get("task_instruction")
+    native = harness.actor_presentation.present_text(native).strip() if isinstance(native, str) else ""
+    if not native:
+        return 0
+    fb_settings = replace(
+        settings,
+        gate="none",
+        replan_steps=16,
+        atom_dynamic_replan_min_steps=None,
+        atom_mc_min_probability=None,
+        atom_mc_soft_warn_probability=None,
+        atom_synergy=False,
+        atom_synergy_v4=False,
+        atom_arm_arbitration=False,
+        atom_lock_passive_arm=False,
+        atom_empty_close_retry_max=0,
+        atom_adaptive_budget_multiplier=1.0,
+    )
+    corr = dict(correlation or {})
+    delegation_id = f"pareto-vla-fallback-{new_id('fb')[:10]}"
+    public = dict(
+        observation_id=harness.latest["observation_id"],
+        based_on_observation_id=harness.latest["observation_id"],
+        delegation_id=delegation_id,
+        instruction=native,
+        instruction_source="native_task_instruction",
+        subtask_note=None,
+        max_policy_steps=rem,
+        replan_steps=16,
+    )
+    with harness.policy_lock:
+        if harness.native_ended() or not harness.accepting or harness.cancel.is_set():
+            return 0
+        started = time.monotonic()
+        tokens_before = harness.store.read_state("runtime", "token_usage")
+        wired = (dict(global_task=native, sub_task=None, atom=None)
+                 if getattr(settings, "instruction_levels", "l3_l2") == "model_choice" else None)
+        receipt, observer = _closed_loop(
+            harness, policy, fb_settings, public, harness.config.run.task, corr,
+            task_instruction=native, atom=True, wired=wired,
+        )
+        receipt["action_budget"] = harness.action_budget()
+        harness.store.save("policy_delegation_receipt", delegation_id, receipt)
+        elapsed = time.monotonic() - started
+        tokens_after = harness.store.read_state("runtime", "token_usage")
+        call = gate_log(settings.gate, public, receipt, tokens_before, tokens_after, elapsed, corr)
+        call["monitor"] = "none"
+        call["monitor_summary"] = None
+        call["pareto_vla_fallback"] = True
+        harness.store.event(
+            "policy_delegation.finished",
+            dict(delegation_id=delegation_id, receipt=receipt, **observer, elapsed_s=elapsed,
+                 token_usage=tokens_after, gate_log=call),
+            corr,
+            source="policy_delegation",
+        )
+        _update_episode_summary(harness.store, settings.gate, call)
+        return int(receipt.get("policy_steps_used") or 0)
 
 
 def delegation_response(runtime, args, correlation):
