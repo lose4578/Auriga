@@ -30,7 +30,15 @@
 
 ---
 
-## 2. Aligned 13-Condition Champion & Pareto Matrix (`small_10x2`, `N = 20` Aligned Cases)
+## 2. Visualized Pareto Frontiers (Accuracy–Tokens & Accuracy–Speed)
+
+![Accuracy vs Token Consumption Pareto Frontier](figures/pareto_accuracy_vs_tokens.png)
+
+![Accuracy vs Execution Speed Pareto Frontier](figures/pareto_accuracy_vs_speed.png)
+
+---
+
+## 3. Aligned 13-Condition Champion & Pareto Matrix (`small_10x2`, `N = 20` Aligned Cases)
 
 | Condition | Pass (`X/20`) | Mean Score | Total Tok/ep | **Uncached/ep** | VLA Duty | `0`-Step Rej | Takeovers | Short/Full Chunks | Mean Wall | Global Pareto Status |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
@@ -38,8 +46,8 @@
 | `P3_macro` · 10-Turn `L3/L2` (`exp-pareto-p3-macro-10turn.json`) | `2/20` (`10.0%`) | `0.2475` | `0.300M` | `124.9k` | `58.5%` | `0` | `16` | `—` | `505s` | Dom. by `P5` |
 | `P2_micro` · 26-Turn `L1` Old (`exp-pareto-p2-balanced.json`) | `3/20` (`15.0%`) | `0.3000` | `1.153M` | `277.3k` | `28.2%` | `0` | `18` | `—` | `699s` | Dom. by `P2_macro` |
 | `P2_micro_v5.1` · 26-Turn `L1` (`exp-pareto-p2-micro-v5_1-mc3000.json`) | `3/20` (`15.0%`) | `0.2900` | `1.076M` | `251.1k` | `14.8%` | `9` | **`3`** | `81/78` | `725s` | `-83%` Tk, Dom. by `P2_macro` |
-| **`P2_macro_v5.1` · 26-Turn `L3/L2`** (`exp-pareto-p2-macro-v5_1-mc3000.json`) | `5/20` (`25.0%`) | `0.4575` | `0.908M` | **`212.8k`** | `54.9%` | `1` | `14` | `330/462` | `755s` | **NON-DOM (`-77.1%` Unc Knee)** |
-| **`P2_macro` · 26-Turn `L3/L2` Native** (`exp-pareto-p2-macro-26turn.json`) | `5/20` (`25.0%`) | **`0.4900`** | **`0.853M`** | `257.6k` | `55.4%` | `0` | `10` | `—` | **`660s`** | **NON-DOM (`5×` Tok Knee)** |
+| `P2_macro_v5.1` · 26-Turn `L3/L2` (`exp-pareto-p2-macro-v5_1-mc3000.json`) | `5/20` (`25.0%`) | `0.4575` | `0.908M` | `212.8k` | `54.9%` | `1` | `14` | `330/462` | `755s` | `v5.1` `12`-Step Chop Ablation (`< P2_macro` in Score/TotTok/Speed) |
+| **`P2_macro` · 26-Turn `L3/L2` Native** (`exp-pareto-p2-macro-26turn.json`) | `5/20` (`25.0%`) | **`0.4900`** | **`0.853M`** | **`257.6k`** | `55.4%` | `0` | `10` | `—` | **`660s`** | **CHAMPION FRONTIER KNEE (`5×` Tok, `2.73×` Speed)** |
 | `P1_macro_v5.1` · Full `L3/L2` (`exp-pareto-p1-macro-v5_1-mc3000.json`) | `9/20` (`45.0%`) | `0.6400` | `2.970M` | `466.3k` | `48.6%` | `1` | `9` | `314/388` | `1246s` | Dom. by `P1_macro` (`12`-step chop) |
 | **`P1_macro` · Full `L3/L2` Native** (`exp-pareto-p1-macro-full.json`) | `9/20` (`45.0%`) | **`0.6875`** | **`2.412M`** | **`395.1k`** | `57.4%` | `0` | `9` | `—` | `1105s` | **GLOBAL HULL #2 (`-57.5%` Unc)** |
 | `P1_v4.1` · Synergy Old `70k` (`atom-synergy-v4.json`) | `10/20` (`50.0%`) | `0.6600` | `3.290M` | `648.4k` | `23.8%` | `0` | `8` | `—` | `1113s` | Dom. by `P1_macro, P1_v5` |
@@ -53,11 +61,11 @@
 
 ---
 
-## 3. Recommended Production Presets Along the Upgraded Pareto Frontier
+## 4. Recommended Production Presets Along the Upgraded Champion `v5` Pareto Frontier
 
 | Operating Point | Recommended Config | Verified Profile (`small_10x2` / `Wave-1`) |
 |---|---|---|
-| **Maximum Accuracy Champion (`Hull #3`)** | `configs/atom-synergy-v5-mc3000.json` + `mc_bj01/step_3000.pt` | **`60.0%` pass (`2×` Pure Harness), `0.7350` score (`+0.2325` vs Pure Harness), `-38.4%` uncached (`572.0k`), two-gear `24/14`-step closed-loop stability** |
-| **Half-Token Sweet Spot (`Hull #2`)** | `configs/exp-pareto-p1-macro-full.json` | **`45.0%` pass, `0.6875` score (`0.6350` on `10×5`), `-42%` total tok (`2.41M`), `-57.5%` uncached (`395.1k`)** |
-| **`5×` Token Compression Knee** | `configs/exp-pareto-p2-macro-26turn.json` (or `exp-pareto-p2-macro-v5_1-mc3000.json` for `212.8k` uncached) | **`0.4900` (`0.5500` on `10×5`, `97.5%` of Pure Harness), `-79.5%` total tok (`0.85M`), `-72%..-77%` uncached, `2.7×` faster** |
-| **Zero-Token Pure VLA (`Hull #1`)** | `configs/exp-pareto-p5-pure-vla.json` | **`30.0%` pass, `0.4550` score (`0.4000` on `10×5`), `0` LLM tokens (`-100%`), `432s`** |
+| **Maximum Accuracy Champion (`Vertex #4`)** | `configs/atom-synergy-v5-mc3000.json` + `mc_bj01/step_3000.pt` | **`60.0%` pass (`2×` Pure Harness), `0.7350` score (`+0.2325` vs Pure Harness), `-38.4%` uncached (`572.0k`), `~1381s` (`1.30×` faster on 3-server pool), two-gear `24/14`-step closed-loop stability** |
+| **Half-Token Sweet Spot (`Vertex #3`)** | `configs/exp-pareto-p1-macro-full.json` | **`45.0%` pass, `0.6875` score (`0.6350` on `10×5`), `-42%` total tok (`2.41M`), `-57.5%` uncached (`395.1k`), `1105s` (`1.63×` faster)** |
+| **`5×` Token Compression Knee (`Vertex #2`)** | `configs/exp-pareto-p2-macro-26turn.json` | **`0.4900` (`0.5500` on `10×5`, `97.5%` of Pure Harness), `-79.5%` total tok (`0.85M`), `-72.3%` uncached (`257.6k`), `660s` (`2.73×` faster)** |
+| **Zero-Token Pure VLA (`Vertex #1`)** | `configs/exp-pareto-p5-pure-vla.json` | **`30.0%` pass, `0.4550` score (`0.4000` on `10×5`), `0` LLM tokens (`-100%`), `432s` (`4.17×` faster)** |
