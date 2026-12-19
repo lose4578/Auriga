@@ -7,6 +7,9 @@
 **Verified Scale**: **`850` aligned `Wave-1 10×5` episodes** (`17` conditions × `50/50` cases, `0` missing cases, `0` extrapolated points) + `96` stratified `48×2` PR #14/17 A/B episodes + `140` `small_10x2` judge/formula ablation episodes  
 **OSS Archives**: `/oss/lose4578/atom_synergy_v3_benchmark_20261216/results/judge_formula_v5_20261219/`
 
+> [!TIP]
+> **全系统端到端架构与部署总览（中文版）**：包含 `Auriga`（System-2 规划 + 3D 感知 + Synergy v5 协同桥接层）与 `StellarVLA-Atom`（动作生成 + 同前向 `MCJudge step_3000` 置信度推理）的完整架构图、最优实验成绩、5 顶点帕累托运行档位与一键启动命令，请阅读 [**`docs/ATOM_HARNESS_WHOLE_SYSTEM_V5.zh-CN.md`**](ATOM_HARNESS_WHOLE_SYSTEM_V5.zh-CN.md)。
+
 ---
 
 ## 1. Executive Summary

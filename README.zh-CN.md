@@ -294,6 +294,7 @@ docs/          英文开发指南、设计文档与感知说明
 | 接入新机械臂或环境 | [Robot & Environment Integration](docs/development/robot-environment-integration.md)、[Backend Boundaries](docs/development/robot-backend-boundaries.md) |
 | 了解模型能看到什么 | [Actor Information Boundary](docs/development/actor-information-boundary.md) |
 | 了解三维感知 | [obs3d](docs/obs3d.md)、[object_table](docs/object_table.md)、[scene3d](docs/scene3d.md)、[vggt_height](docs/vggt_height.md) |
+| 协同 VLA 动作模型与置信度帕累托前沿 | [**全系统技术文档 (Synergy v5)**](docs/ATOM_HARNESS_WHOLE_SYSTEM_V5.zh-CN.md)、[Synergy v5 帕累托评测报告](docs/atom_synergy_v5_judge_and_pareto_report.md)、[Policy Delegation](docs/design/policy-delegation.md) |
 | 开发网页 | [web/README.md](web/README.md) |
 | 检索和回放实验 | [Experiment Library](docs/development/experiment-library.md)、[HD Replay](docs/development/hd-replay.md)、[RoboCasa Tool Replay](docs/development/robocasa-tool-replay.md)、[G2 Replay](docs/development/g2-tool-replay.md) |
 | 参与贡献 | [AGENTS.md](AGENTS.md)、[Validation Guide](docs/development/validation.md)、[CONTRIBUTING.md](CONTRIBUTING.md) |

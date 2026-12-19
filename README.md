@@ -316,6 +316,7 @@ docs/          development guides, design documents, and perception notes
 | Add a robot or environment | [Robot & Environment Integration](docs/development/robot-environment-integration.md), [Backend Boundaries](docs/development/robot-backend-boundaries.md) |
 | Know what the model may see | [Actor Information Boundary](docs/development/actor-information-boundary.md) |
 | Work on 3D perception | [obs3d](docs/obs3d.md), [object_table](docs/object_table.md), [scene3d](docs/scene3d.md), [vggt_height](docs/vggt_height.md) |
+| Pair System-2 Harness with VLA & Confidence Pareto Frontier | [**Whole-System v5 Guide (zh-CN)**](docs/ATOM_HARNESS_WHOLE_SYSTEM_V5.zh-CN.md), [Synergy v5 Judge & Pareto Report](docs/atom_synergy_v5_judge_and_pareto_report.md), [Policy Delegation](docs/design/policy-delegation.md) |
 | Work on the Web UI | [web/README.md](web/README.md) |
 | Browse and replay experiments | [Experiment Library](docs/development/experiment-library.md), [HD Replay](docs/development/hd-replay.md), [RoboCasa Tool Replay](docs/development/robocasa-tool-replay.md), [G2 Replay](docs/development/g2-tool-replay.md) |
 | Contribute | [AGENTS.md](AGENTS.md), [Validation Guide](docs/development/validation.md), [CONTRIBUTING.md](CONTRIBUTING.md) |

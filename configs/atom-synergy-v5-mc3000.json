@@ -68,6 +68,8 @@
     "monitor_takeover_consecutive": 1,
     "monitor_model": "gpt-6.2-sol",
     "monitor_timeout_s": 120.0,
+    "monitor_reasoning_effort": "low",
+    "monitor_max_tokens": 200,
     "atom_mc_min_probability": 0.28,
     "atom_mc_soft_warn_probability": 0.48,
     "atom_mc_prompt": "as_sent",

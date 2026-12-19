@@ -5,6 +5,9 @@
 **System-2 Planner**: `gpt-6.2-sol`  
 **Verified Scale**: **1,500+ officially scored RoboDojo episodes** across the Full `42×5` (`210 × 5 = 1,050` episodes) 5-way matrix and the Wave-1 `10×5` (`11 × 50 = 550` episodes) 9-condition Micro-L1 vs Macro-L3/L2 Pareto sweep (`0` case mismatches, `0` multi-scored cherry-picking, `0` hardcoded task names).
 
+> [!IMPORTANT]
+> **Superseded by Atom Synergy v5 (`mc_bj01/step_3000.pt` + Formula v5 + Zero-Token Call-Cap VLA Fallback)**: For the latest Whole-System v5 architecture, `52.0%` (`26/50`) champion result at `-51.7%` uncached tokens (`494.9k/ep`), and the complete 5-vertex `850`-episode `10×5` Pareto frontier (`P5`, `V5_P3`, `P2_macro`, `P1_macro`, `V5_P1`), see [**`docs/ATOM_HARNESS_WHOLE_SYSTEM_V5.zh-CN.md`**](ATOM_HARNESS_WHOLE_SYSTEM_V5.zh-CN.md) and [**`docs/atom_synergy_v5_judge_and_pareto_report.md`**](atom_synergy_v5_judge_and_pareto_report.md).
+
 ---
 
 ## 1. Executive Summary
