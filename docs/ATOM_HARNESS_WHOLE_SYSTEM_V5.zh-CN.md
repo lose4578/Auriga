@@ -3,7 +3,8 @@
 > **客户端规划与执行仓**：`lose4578/Auriga`（分支 **`feat/atom-synergy-v4`**）  
 > **服务端策略与置信度推理仓**：`StellarEdge-AI/StellarVLA-Atom`（分支 **`feat/atom-v2-unified-mc`**）  
 > **当前最优模型组合**：System-2 `gpt-6.2-sol` + Action Model `old100k_noref` (`118_100000`, `ex_normal`, `--refiner off`, `WALLX_POSE_FP64=1`) + 8 层动作显式置信度模型 **`mc_bj01/checkpoints/step_3000.pt`**  
-> **累计对齐实测规模**：**2,240+ 局 RoboDojo 官方评分回合**（含 `Wave-1 10×5` **850 局** 17 组全集帕累托评测、`Full 42×5` **1,050 局** 5 组全基准矩阵、`48×2` **96 局**分层高波动轨迹融合 A/B、`small_10x2` **260 局**多置信度与公式消融）
+> **累计对齐实测规模**：**2,240+ 局 RoboDojo 官方评分回合**（含 `Wave-1 10×5` **850 局** 17 组全集帕累托评测、`Full 42×5` **1,050 局** 5 组全基准矩阵、`48×2` **96 局**分层高波动轨迹融合 A/B、`small_10x2` **260 局**多置信度与公式消融）  
+> **置信度全历史实验与论文数据汇编**：[`docs/ATOM_CONFIDENCE_EXPERIMENTS_COMPENDIUM.zh-CN.md`](ATOM_CONFIDENCE_EXPERIMENTS_COMPENDIUM.zh-CN.md)（完整收录五代 23+ 组单模型、流匹配内生离散度、7 维运动学经验公式及正负消融数据）
 
 ---
 
