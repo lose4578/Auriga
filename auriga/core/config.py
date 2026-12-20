@@ -964,6 +964,23 @@ class WallOssConfig(Section):
     # over to zero-LLM Pure-VLA L3 closed-loop execution before final stationary tail settlement instead of freezing
     # immediately in stationary hold. Omitted at default.
     atom_finalize_vla_fallback: bool = False
+    # Atom Synergy v6 contract (requires atom_synergy_v4=true): sharpens physical capability boundaries (excluding
+    # continuous liquid/granular pouring, form-fitted recessed cavities/narrow slots/hook loops, and colinear metric
+    # rank lineups), broadens omit_global_task=true for category/rule-templated global tasks, and promotes direct
+    # post-delegation continuation without redundant re-observation turns. Omitted at default.
+    atom_synergy_v6: bool = False
+    # Zero-step Chunk-0 L3 -> L2+L1 counterfactual prompt-shift rescue: when Chunk-0 calibrated confidence falls below
+    # atom_mc_min_probability while L3 Global Task is included, probe omit_global_task=True non-mutatingly and adopt
+    # L2+L1 execution if calibrated confidence >= max(eff_threshold, atom_mc_omit_l3_min_probability). Omitted at default.
+    atom_mc_omit_l3_fallback: bool = False
+    atom_mc_omit_l3_min_probability: float = option(0.34, minimum=0.0, maximum=1.0)
+    # Optional separate logit calibration bias applied when omit_global_task=True (L2+L1 only, without L3's +1.7285
+    # positive logit shift); None reuses atom_mc_calibration_bias. Omitted at default.
+    atom_mc_calibration_bias_omit_l3: float | None = option(None, minimum=-20.0, maximum=20.0)
+    # Optional episode-level circuit breaker after N consecutive 0-completion policy delegations (monitor_takeover or
+    # atom_low_confidence with 0 completed subtasks): fast-rejects further delegation probes at 0 steps so System 2
+    # completes remaining phases directly with robot_action. Omitted at default.
+    atom_max_non_progress_calls: int | None = option(None, minimum=1, maximum=20)
 
 
 @dataclass(frozen=True)
@@ -1711,7 +1728,12 @@ OMITTED_DEFAULT_FIELDS = {('model', 'route_failover'): None, ('wall_oss', 'atom_
                           ('wall_oss', 'shadow_grasp_seeds'): None,
                           ('wall_oss', 'atom_grasp_snap'): None,
                           ('wall_oss', 'atom_grasp_snap_max_shift_m'): None,
-                          ('wall_oss', 'atom_grasp_snap_near_m'): None}
+                          ('wall_oss', 'atom_grasp_snap_near_m'): None,
+                          ('wall_oss', 'atom_synergy_v6'): None,
+                          ('wall_oss', 'atom_mc_omit_l3_fallback'): None,
+                          ('wall_oss', 'atom_mc_omit_l3_min_probability'): None,
+                          ('wall_oss', 'atom_mc_calibration_bias_omit_l3'): None,
+                          ('wall_oss', 'atom_max_non_progress_calls'): None}
 # What a RoboColiseum policy-config.json keeps at its defaults too (Config.to_dict(keep=...); written by
 # apps/robocoliseum/runner.py and apps/robocoliseum_hosted/episode.py): the gateway's Config.load layers
 # configs/auriga.json and configs/auriga.local.json under that file, so writing these out keeps a host file's storage
@@ -1874,6 +1896,13 @@ class Config(Section):
             raise ConfigError('wall_oss_atom_synergy_requires_adapter_atom_gate_atom_l1_v1_and_gripper_updates')
         if self.wall_oss.atom_synergy_v4 and not self.wall_oss.atom_synergy:
             raise ConfigError('wall_oss_atom_synergy_v4_requires_atom_synergy')
+        if self.wall_oss.atom_synergy_v6 and not self.wall_oss.atom_synergy_v4:
+            raise ConfigError('wall_oss_atom_synergy_v6_requires_atom_synergy_v4')
+        if self.wall_oss.atom_mc_omit_l3_fallback and (self.wall_oss.adapter != 'atom'
+                                                       or self.wall_oss.atom_mc_min_probability is None):
+            raise ConfigError('wall_oss_atom_mc_omit_l3_fallback_requires_atom_mc_min_probability')
+        if self.wall_oss.atom_max_non_progress_calls is not None and self.wall_oss.adapter != 'atom':
+            raise ConfigError('wall_oss_atom_max_non_progress_calls_requires_adapter_atom')
         if self.wall_oss.atom_arm_arbitration and self.wall_oss.adapter != 'atom':
             raise ConfigError('wall_oss_atom_arm_arbitration_requires_adapter_atom')
         if self.wall_oss.atom_empty_close_retry_max > 0 and self.wall_oss.adapter != 'atom':

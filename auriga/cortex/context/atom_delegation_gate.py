@@ -1159,6 +1159,119 @@ def _pareto_addenda(pareto_tier, max_actor_calls):
     )
 
 
+FIELD_HELP_L1_SYNERGY_V6 = dict(
+    FIELD_HELP_L1_SYNERGY_V4,
+    delegation_mode=(
+        "Optional mode controlling collaboration scope (default 'whole_step'): prefer 'whole_step' (1..4 ordered "
+        "motions per subtask) for open-top receptacle/basket/bin/box/tray/platform pick-and-place or sorting, "
+        "top-slot appliance loading plus lever/lid actuation, concentric bowl/wide-cup nesting, deformable cloth/garment "
+        "folding, sweeping/gathering loose items, and bimanual handovers. Use 'coarse_handoff' (1..2 motions returning "
+        "handoff_state for final 0.02..0.05 m System 2 alignment via robot_action) ONLY for rigid body/plug items "
+        "requiring sub-centimeter terminal insertion into a tight port/socket where grasping leaves the mating end "
+        "unobstructed. Do NOT delegate continuous container-tilting/pouring, internal-perforation-on-post threading or "
+        "hanging closed handle loops onto small protruding hooks/pegs, colinear size/rank metric lineups, precision "
+        "surface/stand arrangement onto small pedestals/cradles/frames or form-fitted molded cup/tool cavities, or "
+        "multi-tier freestanding towers."
+    ),
+    omit_global_task=(
+        "Optional boolean (default false). Keep omitted/false on direct visual manipulation where the Global Task (L3) "
+        "naturally describes the physical goal. Set true (including on each queued item in subtask_queue) whenever the "
+        "native Global Task is an indirect symbolic puzzle (arithmetic, reading printed digits/words, board games) OR "
+        "contains templated category-to-destination routing rules or programmatic identifier tokens (e.g. snake_case "
+        "class names or per-category permutation rules) rather than direct visual object appearance — resolve the "
+        "mapping once in System 2 and pass plain visual appearance + spatial destination in sub_task and arm motions."
+    ),
+)
+
+SYNERGY_V6_TOOL_TEMPLATE = (
+    "Delegate one manipulation step or an autonomous multi-subtask queue to the dual-arm StellarVLA-Atom visuomotor "
+    "policy (25 Hz native EE pose + gripper chunks). You own symbolic/category reasoning and sub-centimeter 3D "
+    "geometry; Atom owns fast closed-loop physical execution from three-camera RGB and proprioception without "
+    "reasoning, counting, reading, or metric measurement. "
+    "1) Cognitive-Physical Decoupling (omit_global_task): keep omit_global_task omitted (false) on direct physical "
+    "tasks so Atom receives its trained Global Task (L3). Pass omit_global_task=true (on the call and each "
+    "subtask_queue item) whenever the native Global Task is an indirect symbolic puzzle (arithmetic, reading printed "
+    "digits/words, board-game logic) OR states templated category-to-destination routing rules or programmatic "
+    "identifier tokens (such as snake_case category labels) rather than direct visual object appearance — resolve the "
+    "rule once in System 2 and write plain visual appearance + spatial destination in sub_task and arm motions. "
+    "2) High-Throughput whole_step + Short-Stage subtask_queue Batching + Direct Continuation: prefer "
+    "delegation_mode='whole_step' (default) for open-top receptacle/basket/bin/box/tray/platform pick-and-place or "
+    "sorting, top-slot appliance loading plus lever/hinged-lid actuation, concentric bowl/wide-cup nesting, deformable "
+    "cloth/garment folding, sweeping/gathering loose items, and bimanual handovers. When acting on 2..6 independent "
+    "items OR executing a multi-stage sequential skill (such as folding left sleeve -> right sleeve -> bottom hem, or "
+    "loading items into a top-slot appliance -> pressing its lever/lid), decompose into short 1..2-motion stages and "
+    "batch them into sub_task + subtask_queue (up to 5 follow-up subtasks) in ONE call rather than packing 5..7 motions "
+    "into a single monolithic sub_task. Because robot_policy_delegate already returns fresh post-action camera views "
+    "and measured handoff_state, after a clean motions_done / monitor_done where placement or folding is visibly "
+    "complete, do NOT spend a redundant standalone robot_observe or exploratory geometry_query turn — proceed "
+    "immediately to the next batch, next stage, or episode completion. "
+    "3) Focused Do-Not-Delegate Physical Boundary (Go Straight to geometry_query + robot_action Without Probing): do "
+    "NOT call robot_policy_delegate for: (a) continuous container-tilting or liquid/granular pouring transfers "
+    "(irreversible spill risk and continuous tilt-angle servoing), (b) threading an internal perforation/through-"
+    "opening onto a post/rod where a center grasp covers the opening, or hanging a closed/narrow handle loop onto a "
+    "small protruding hook/peg, (c) colinear multi-object metric lineups ordered by relative size/rank, or precision "
+    "multi-item surface/stand arrangement requiring upright balancing on small pedestals/cradles, sliding planar items "
+    "into tight surface frames, or seating items into recessed form-fitted molded cup/tool cavities, or (d) multi-tier "
+    "unfastened freestanding towers/bridges or instant-fail rule boundaries. Use delegation_mode='coarse_handoff' ONLY "
+    "for rigid body/plug items requiring sub-centimeter terminal insertion into a tight port/socket where grasping the "
+    "body leaves the mating end unobstructed, then finish the final 0.02..0.05 m alignment with geometry_query + "
+    "robot_action and resume robot_policy_delegate for remaining steps. "
+    "4) Passive-arm auto-lock & Chunk-0 arbitration: omit lock_passive_arm by default so runtime auto-locks idle arms "
+    "while arbitrating single-arm vs bimanual reach at Chunk 0 (0 steps / 0 tokens; never unlocks/swaps a holding "
+    "arm); pass explicit lock_passive_arm=true only to clamp a holding arm, or false when known bimanual. "
+    "Task levels sent: {sent_desc} (unless omit_global_task=true) plus sub_task (L2) and per-arm L1 motion(s). "
+    "{post_close_desc}"
+    "Memory: {memory_desc} Manual robot_action/robot_wait moves invalidate stale episodic keyframes automatically. "
+    "Runtime guards: Chunk-0 calibrated MC confidence gates out-of-distribution calls at 0 steps "
+    "(stop_reason='atom_low_confidence', with automatic 0-step L2+L1 prompt-shift rescue when L3 phrasing alone "
+    "depresses confidence); adaptive sequence supervision checks progress every {every} steps (first takeover "
+    "deferred until {min_takeover} steps; {streak} consecutive takeover verdict(s) stop the call), bounded to "
+    "{fraction}% of remaining native steps (base {steps} steps per motion). "
+    "One-Strike & Circuit-Breaker recovery: read receipt.next_action_guidance and receipt.queue_summary. Never redo "
+    "subtasks already counted in completed_subtasks. After monitor_takeover or atom_low_confidence, finish THAT "
+    "subtask directly with robot_action (and do steps like a takeover failure yourself for the rest of the episode); "
+    "after 2 consecutive 0-completion delegations, the episode circuit-breaker pauses robot_policy_delegate so you "
+    "complete remaining phases directly with batched robot_action."
+)
+
+SYNERGY_V6_DEVELOPER_TEMPLATE = """
+## Bi-modal System 2 <-> Atomic VLA synergy v6 (StellarVLA-Atom)
+Maximize both task accuracy and token economy by routing each physical phase cleanly on the first attempt:
+- Cognitive-physical decoupling (omit_global_task): keep omit_global_task omitted (false) on direct manipulation, but pass omit_global_task=true (including on each subtask_queue item) whenever the Global Task is an indirect symbolic puzzle (arithmetic, reading printed digits/words, board games) OR contains templated category-to-destination routing rules or programmatic identifier tokens (e.g. snake_case class labels) rather than direct visual appearance — resolve the mapping once and give plain visual appearance + spatial destination in sub_task and arm motions.
+- Aggressive whole_step + short-stage subtask_queue batching & zero redundant post-checks: use delegation_mode='whole_step' and batch 2..6 independent items OR sequential stages (e.g. left sleeve -> right sleeve -> bottom hem, or load top-slot appliance -> actuate lever/lid, each as a concise 1..2-motion queued subtask rather than a 6-motion monolith) into sub_task + subtask_queue in ONE call for open-top receptacle/basket/bin/box/tray/platform pick-and-place or sorting, top-slot appliance loading + lever/lid actuation, concentric bowl/wide-cup nesting, deformable cloth folding, sweeping/gathering loose items, and bimanual handovers. robot_policy_delegate returns fresh post-action camera views and handoff_state directly — after a clean motions_done / monitor_done where placement or folding is visibly achieved, do NOT burn a standalone robot_observe or exploratory geometry_query turn; proceed immediately to the next batch/phase or finish.
+- Focused Do-Not-Delegate physical boundary (execute directly with geometry_query + batched robot_action without probing robot_policy_delegate): (a) continuous container-tilting or liquid/granular pouring transfers, (b) internal-perforation-on-post threading where a policy center-grasp covers the opening, or hanging closed/narrow handle loops onto small protruding hooks/pegs, (c) colinear multi-object metric lineups by relative size/rank, or precision multi-item surface/stand arrangement requiring upright balancing on small pedestals/cradles, sliding planar items into tight surface frames, or seating items into recessed form-fitted molded cup/tool cavities, and (d) multi-tier unfastened freestanding towers/bridges or instant-fail task rules. Reserve coarse_handoff ({post_close}-step post-close lift or 2-stage coarse transport) strictly for rigid body/plug items needing sub-centimeter terminal insertion into a tight port/socket whose mating end remains unobstructed for final 0.02..0.05 m robot_action insertion.
+- Passive-arm auto-lock & Chunk-0 arbitration: omit lock_passive_arm by default (0-step Chunk-0 arbitration; never unlocks/swaps a holding arm).
+- One-Strike & Circuit-Breaker discipline: respect receipt.next_action_guidance and receipt.queue_summary (never redo completed_subtasks). After monitor_takeover or atom_low_confidence, complete THAT subtask directly with robot_action; after 2 consecutive 0-completion delegations, complete remaining phases directly with batched robot_action without further delegation probes.
+"""
+
+
+def _render_synergy_v6(steps, every, streak, fraction, memory, global_task, post_close, min_takeover,
+                       *, pareto_tier=None, max_actor_calls=None):
+    sent_desc = ("the episode's native Global Task (L3)" if global_task == "send"
+                 else "L2 + L1 only (Global Task omitted)")
+    memory_desc = ("episodic keyframe memory (bounded recent + long-term frames across calls and queued subtasks)."
+                   if memory == "episode" else "fresh empty memory per call.")
+    post_close_desc = (
+        f"When a single-motion call ends on a gripper close, the policy continues for {post_close} steps "
+        f"({post_close / 25:.2f} s at 25 Hz) under the same text so the grasp lifts cleanly before returning "
+        "(no 'Keep still' hold item needed). "
+        if post_close > 0 else ""
+    )
+    tool_text = SYNERGY_V6_TOOL_TEMPLATE.format(
+        sent_desc=sent_desc,
+        post_close_desc=post_close_desc,
+        memory_desc=memory_desc,
+        every=every,
+        min_takeover=min_takeover,
+        streak=streak,
+        fraction=int(round(fraction * 100)),
+        steps=steps,
+    )
+    dev_text = SYNERGY_V6_DEVELOPER_TEMPLATE.format(post_close=post_close)
+    tool_extra, dev_extra = _pareto_addenda(pareto_tier, max_actor_calls)
+    return tool_text + tool_extra, dev_text + dev_extra
+
+
 def _render_synergy_v4(steps, every, streak, fraction, memory, global_task, post_close, min_takeover,
                        *, pareto_tier=None, max_actor_calls=None):
     sent_desc = ("the episode's native Global Task (L3)" if global_task == "send"
@@ -1189,7 +1302,7 @@ def _render_synergy_v4(steps, every, streak, fraction, memory, global_task, post
 def tool_description_l1(steps=2000, every=32, streak=1, fraction=0.8, memory="episode", global_task="send",
                         use="every", updates="fixed", post_close=0, min_motions=1, hold=0, whole_step=False,
                         whole_step_narrow_own=False, synergy=False, min_takeover=0, synergy_v4=False,
-                        pareto_tier=None, max_actor_calls=None):
+                        pareto_tier=None, max_actor_calls=None, synergy_v6=False):
     """``every``: policy steps between supervisor checks of a call with an Atom Task (every call at this gate);
     ``global_task``: wall_oss.atom_global_task; ``use``: wall_oss.atom_l1_use; ``updates``:
     wall_oss.atom_level_updates ('gripper': a call carries the motion list of one step); ``post_close``:
@@ -1200,7 +1313,10 @@ def tool_description_l1(steps=2000, every=32, streak=1, fraction=0.8, memory="ep
     WHOLE_STEP_TOOL and the whole-step list rule); ``whole_step_narrow_own``: wall_oss.atom_l1_whole_step_narrow_own
     (True, with whole_step: WHOLE_STEP_NARROW_OWN_TOOL); ``synergy``: wall_oss.atom_synergy; ``synergy_v4``:
     wall_oss.atom_synergy_v4; ``pareto_tier``: wall_oss.atom_pareto_tier; ``max_actor_calls``:
-    wall_oss.atom_max_actor_calls; the defaults leave the text unchanged."""
+    wall_oss.atom_max_actor_calls; ``synergy_v6``: wall_oss.atom_synergy_v6; the defaults leave the text unchanged."""
+    if synergy_v6:
+        return _render_synergy_v6(steps, every, streak, fraction, memory, global_task, post_close, min_takeover,
+                                  pareto_tier=pareto_tier, max_actor_calls=max_actor_calls)[0]
     if synergy_v4:
         return _render_synergy_v4(steps, every, streak, fraction, memory, global_task, post_close, min_takeover,
                                   pareto_tier=pareto_tier, max_actor_calls=max_actor_calls)[0]
@@ -1232,7 +1348,10 @@ def tool_description_l1(steps=2000, every=32, streak=1, fraction=0.8, memory="ep
 def developer_text_l1(steps=2000, every=32, streak=1, fraction=0.8, memory="episode", global_task="send",
                       use="every", updates="fixed", post_close=0, min_motions=1, hold=0, whole_step=False,
                       whole_step_narrow_own=False, synergy=False, min_takeover=0, synergy_v4=False,
-                      pareto_tier=None, max_actor_calls=None):
+                      pareto_tier=None, max_actor_calls=None, synergy_v6=False):
+    if synergy_v6:
+        return _render_synergy_v6(steps, every, streak, fraction, memory, global_task, post_close, min_takeover,
+                                  pareto_tier=pareto_tier, max_actor_calls=max_actor_calls)[1]
     if synergy_v4:
         return _render_synergy_v4(steps, every, streak, fraction, memory, global_task, post_close, min_takeover,
                                   pareto_tier=pareto_tier, max_actor_calls=max_actor_calls)[1]

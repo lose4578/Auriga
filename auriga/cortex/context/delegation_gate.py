@@ -232,7 +232,8 @@ def tool_description(gate, call_budget=2000, monitor_every=64, monitor_streak=1,
                                                         min_takeover=synergy_min_takeover(atom),
                                                         synergy_v4=synergy_v4_enabled(atom),
                                                         pareto_tier=pareto_tier(atom),
-                                                        max_actor_calls=pareto_max_actor_calls(atom))
+                                                        max_actor_calls=pareto_max_actor_calls(atom),
+                                                        synergy_v6=synergy_v6_enabled(atom))
     return MECHANISM
 
 
@@ -276,6 +277,11 @@ def grasp_snap(atom):
     """wall_oss.atom_grasp_snap != off, from an ``atom_settings`` tuple: (largest shift m, proximity gate m), else None
     (no element 16)."""
     return tuple(atom[16]) if len(atom) > 16 and atom[16] else None
+
+
+def synergy_v6_enabled(atom):
+    """wall_oss.atom_synergy_v6 from an ``atom_settings`` tuple: False when off (no element 17)."""
+    return bool(len(atom) > 17 and atom[17])
 
 
 def fixed_budget(gate):
@@ -322,14 +328,14 @@ def motions_only(gate):
 
 
 def field_help(gate, updates="fixed", per_call_omit=True, min_motions=1, hold=0, whole_step=False, synergy=False,
-               synergy_v4=False):
+               synergy_v4=False, synergy_v6=False):
     """Gate-specific overrides of robot_policy_delegate field help (empty for none). ``updates``:
     wall_oss.atom_level_updates (gate atom_l1_v1 with 'gripper' describes the motion list); ``per_call_omit``:
     wall_oss.atom_per_call_omit (false drops the omit_global_task help at gate atom_l1_v1); ``min_motions``:
     wall_oss.atom_l1_min_motions (2: next_motions is required); ``hold``: wall_oss.atom_l1_hold_steps (> 0: it may hold
     a hold item); ``whole_step`` (wall_oss.atom_l1_whole_step in force): the two arm fields without the grasp /
     withdrawal examples and the next_motions hold sentence for a step of a single motion; ``synergy``:
-    wall_oss.atom_synergy; ``synergy_v4``: wall_oss.atom_synergy_v4."""
+    wall_oss.atom_synergy; ``synergy_v4``: wall_oss.atom_synergy_v4; ``synergy_v6``: wall_oss.atom_synergy_v6."""
     if gate == "naive_atomic_v1":
         return dict(NAIVE_ATOMIC_V1_FIELD_HELP)
     if gate == "pickplace_v9":
@@ -339,6 +345,11 @@ def field_help(gate, updates="fixed", per_call_omit=True, min_motions=1, hold=0,
     if gate == atom_delegation_gate.GATE_L3L2:
         return dict(atom_delegation_gate.FIELD_HELP_L3L2)
     if gate == atom_delegation_gate.GATE_L1:
+        if synergy_v6:
+            help_l1 = dict(atom_delegation_gate.FIELD_HELP_L1_SYNERGY_V6)
+            if not per_call_omit:
+                help_l1.pop("omit_global_task", None)
+            return help_l1
         if synergy_v4:
             help_l1 = dict(atom_delegation_gate.FIELD_HELP_L1_SYNERGY_V4)
             if not per_call_omit:
@@ -474,6 +485,8 @@ def atom_settings(settings):
         atom += (False, False, False, 0, False, None, None)[max(0, len(atom) - 9):] + (
             (float(getattr(settings, "atom_grasp_snap_max_shift_m", 0.10)),
              float(getattr(settings, "atom_grasp_snap_near_m", 0.0))),)
+    if getattr(settings, "atom_synergy_v6", False):
+        atom += (False, False, False, 0, False, None, None, None)[max(0, len(atom) - 9):] + (True,)
     return atom
 
 
@@ -507,6 +520,7 @@ def developer_instructions(config):
                                                       min_takeover=synergy_min_takeover(atom),
                                                       synergy_v4=synergy_v4_enabled(atom),
                                                       pareto_tier=pareto_tier(atom),
-                                                      max_actor_calls=pareto_max_actor_calls(atom))
+                                                      max_actor_calls=pareto_max_actor_calls(atom),
+                                                      synergy_v6=synergy_v6_enabled(atom))
     return developer_pickplace_v9(published_budget(settings), monitor_steps(settings),
                                   settings.monitor_takeover_consecutive, settings.call_budget_fraction)

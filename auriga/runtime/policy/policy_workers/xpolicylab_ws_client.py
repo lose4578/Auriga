@@ -272,6 +272,7 @@ class KeyframeMemoryState:
         if self.ring_plan is not None:
             return []
         first = 1 if self.prev_sim_frame is None else self.prev_sim_frame + 1
+        first = max(first, now - MAX_ADVANCE + 1)
         return [{"sim_frame": f, "face_view": self.frames[f]} for f in range(first, now + 1)]
 
     def accept_result(self, state):

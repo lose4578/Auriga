@@ -455,6 +455,20 @@ def _build_empty_close_recovery_rows(current_poses, lock_targets, close_arms, op
 _NON_PROGRESS_STOP_REASONS = ("monitor_takeover", "atom_low_confidence")
 
 
+def _trailing_zero_progress_calls(prior_calls):
+    """Count consecutive trailing prior calls in the episode that completed 0 subtasks."""
+    count = 0
+    if isinstance(prior_calls, list):
+        for entry in reversed(prior_calls):
+            if not isinstance(entry, dict) or entry.get("stop_reason") not in _NON_PROGRESS_STOP_REASONS:
+                break
+            qs = entry.get("queue_summary")
+            if isinstance(qs, dict) and (qs.get("completed_subtasks") or 0) > 0:
+                break
+            count += 1
+    return count
+
+
 def _consecutive_non_progress_count(receipt, prior_calls):
     """Count consecutive trailing non-progress outcomes (monitor_takeover / atom_low_confidence) including ``receipt``."""
     if receipt.get("stop_reason") not in _NON_PROGRESS_STOP_REASONS:
@@ -463,26 +477,28 @@ def _consecutive_non_progress_count(receipt, prior_calls):
     if isinstance(queue_summary, dict) and (queue_summary.get("completed_subtasks") or 0) > 0:
         # At least one earlier subtask in this call completed cleanly before the terminal failure.
         return 1
-    count = 1
-    if isinstance(prior_calls, list):
-        for entry in reversed(prior_calls):
-            if isinstance(entry, dict) and entry.get("stop_reason") in _NON_PROGRESS_STOP_REASONS:
-                count += 1
-            else:
-                break
-    return count
+    return 1 + _trailing_zero_progress_calls(prior_calls)
 
 
 def _build_next_action_guidance(receipt, settings, prior_calls=None):
-    """Factual Synergy v4.1 handoff & One-Strike takeover guidance after coarse_handoff, takeover, low confidence,
-    conflict, or partial queue."""
+    """Factual Synergy v4.1/v6 handoff, partial-queue, & circuit-breaker guidance."""
     if not getattr(settings, "atom_synergy_v4", False):
         return None
     reason = receipt.get("stop_reason")
     mode = receipt.get("delegation_mode")
     queue_summary = receipt.get("queue_summary")
     pending = (queue_summary or {}).get("pending_subtasks") or []
+    completed_n = int((queue_summary or {}).get("completed_subtasks") or 0)
+    total_n = int((queue_summary or {}).get("total_subtasks") or 0)
+    max_np = getattr(settings, "atom_max_non_progress_calls", None)
+    consecutive_non_progress = _consecutive_non_progress_count(receipt, prior_calls)
+    breaker_engaged = (isinstance(max_np, int) and max_np > 0 and consecutive_non_progress >= max_np)
     parts = []
+    if completed_n > 0 and (pending or reason in _NON_PROGRESS_STOP_REASONS):
+        parts.append(
+            f"Queued subtask(s) 0..{completed_n - 1} ({completed_n} of {total_n}) already completed cleanly — "
+            "do NOT redo or re-verify them."
+        )
     if mode == "coarse_handoff" and reason in (MOTIONS_DONE, "monitor_done", "max_policy_steps"):
         parts.append(
             "Coarse handoff returned with handoff_state; use robot_action + geometry_query for the "
@@ -496,8 +512,13 @@ def _build_next_action_guidance(receipt, settings, prior_calls=None):
             "or execute this step directly with robot_action."
         )
     elif reason in _NON_PROGRESS_STOP_REASONS:
-        consecutive_non_progress = _consecutive_non_progress_count(receipt, prior_calls)
-        if consecutive_non_progress >= 2:
+        if breaker_engaged:
+            parts.append(
+                f"Delegation circuit-breaker engaged after {consecutive_non_progress} consecutive 0-completion "
+                "delegations: do NOT call robot_policy_delegate again in this episode; execute the current and "
+                "remaining subtasks directly with geometry_query + batched robot_action."
+            )
+        elif consecutive_non_progress >= 2:
             parts.append(
                 "Consecutive policy delegations ended without completion; finish the current motion phase "
                 "directly with robot_action to conserve remaining native steps, and delegate again only for "
@@ -517,7 +538,12 @@ def _build_next_action_guidance(receipt, settings, prior_calls=None):
             )
     if pending:
         n_rem = len(pending)
-        if not parts:
+        if breaker_engaged or consecutive_non_progress >= 2:
+            parts.append(
+                f"{n_rem} queued subtask(s) remain pending in receipt.queue_summary.pending_subtasks; "
+                "complete them directly with batched robot_action rather than re-probing robot_policy_delegate."
+            )
+        elif not parts:
             parts.append(
                 f"Subtask queue paused with {n_rem} pending subtask(s) remaining in receipt.queue_summary.pending_subtasks; "
                 "finish the stopped subtask directly with robot_action if incomplete, then resume "
@@ -718,8 +744,56 @@ def run_delegation(harness, args, correlation):
             gate=settings.gate, task_id=task_id, action_budget=harness.action_budget(),
             token_usage=store.read_state("runtime", "token_usage")), correlation, source="policy_delegation")
         tokens_before = store.read_state("runtime", "token_usage")
+        prior_calls = None
+        if getattr(settings, "atom_synergy_v4", False) or getattr(settings, "atom_max_non_progress_calls", None):
+            ep_summary = store.read_state("runtime", "policy_delegation")
+            if isinstance(ep_summary, dict):
+                prior_calls = ep_summary.get("calls")
+        max_np = getattr(settings, "atom_max_non_progress_calls", None)
         queued_items = list(request.get("subtask_queue") or ())
-        if not queued_items:
+        if isinstance(max_np, int) and max_np > 0 and _trailing_zero_progress_calls(prior_calls) >= max_np:
+            # Episode non-progress circuit-breaker: fast-reject at 0 sim steps / 0 inferences / 0 VLM monitor calls.
+            breaker_detail = (
+                f"Episode delegation circuit-breaker active after {_trailing_zero_progress_calls(prior_calls)} "
+                "consecutive 0-completion calls; execute directly with robot_action"
+            )
+            receipt = dict(
+                delegation_id=delegation_id,
+                status="rejected",
+                stop_reason="atom_low_confidence",
+                stop_detail=breaker_detail,
+                policy_steps_used=0,
+                max_policy_steps=public["max_policy_steps"],
+                replan_steps=public["replan_steps"],
+                inference_calls=0,
+                chunk_action_ids=[],
+                instruction=public["instruction"],
+                instruction_source=public["instruction_source"],
+                subtask_note=public["subtask_note"],
+                final_observation_id=(harness.latest or {}).get("observation_id"),
+                ik_failed_steps=dict(left=0, right=0),
+                last_policy_action=None,
+            )
+            if getattr(settings, "atom_synergy", False):
+                receipt["delegation_mode"] = public.get("delegation_mode") or "whole_step"
+                handoff_state = extract_handoff_state(_latest_robot_state(harness))
+                if handoff_state is not None:
+                    receipt["handoff_state"] = handoff_state
+            if queued_items:
+                pending_all = [dict(index=0, sub_task=request.get("sub_task"))] + [
+                    dict(index=1 + idx, sub_task=q_item.get("sub_task"))
+                    for idx, q_item in enumerate(queued_items)
+                ]
+                receipt["queue_summary"] = dict(
+                    total_subtasks=1 + len(queued_items),
+                    completed_subtasks=0,
+                    stopped_at_index=0,
+                    per_subtask_receipts=[],
+                    pending_subtasks=pending_all,
+                )
+            observer = dict(inferences=[], chunks=[], policy_client=getattr(policy, "metadata", None),
+                            circuit_breaker=True)
+        elif not queued_items:
             receipt, observer = _closed_loop(harness, policy, settings, public, task_id, correlation,
                                              task_instruction=(levels or {}).get("task_instruction"), atom=levels is not None,
                                              wired=wired, motions=motions, ends=ends, holds=holds)
@@ -855,11 +929,6 @@ def run_delegation(harness, args, correlation):
             )
             observer = dict(inferences=agg_inferences, chunks=agg_chunks, policy_client=last_policy_client,
                             subtask_observers=sub_observers, **({"tail_frames": last_tail} if last_tail else {}))
-        prior_calls = None
-        if getattr(settings, "atom_synergy_v4", False):
-            ep_summary = store.read_state("runtime", "policy_delegation")
-            if isinstance(ep_summary, dict):
-                prior_calls = ep_summary.get("calls")
         guidance = _build_next_action_guidance(receipt, settings, prior_calls=prior_calls)
         if guidance is not None:
             receipt["next_action_guidance"] = guidance
@@ -996,6 +1065,8 @@ def _update_episode_summary(store, gate, call):
         if call["post_close"] is not None:
             summary["post_close_calls"] += 1
         entry["post_close"] = call["post_close"]
+    if "queue_summary" in call:
+        entry["queue_summary"] = call["queue_summary"]
     summary["calls"].append(entry)
     store.set_state("runtime", "policy_delegation", summary)
 
@@ -1266,6 +1337,13 @@ def _closed_loop(harness, policy, settings, public, task_id, correlation, task_i
     passive_lock_summary = None
     cal_temp = float(getattr(settings, "atom_mc_calibration_temperature", 1.0))
     cal_bias = float(getattr(settings, "atom_mc_calibration_bias", 0.0))
+    cal_bias_omit_opt = getattr(settings, "atom_mc_calibration_bias_omit_l3", None)
+    cal_bias_omit_l3 = float(cal_bias_omit_opt) if cal_bias_omit_opt is not None else cal_bias
+
+    def _eff_cal_bias(cur):
+        is_omit = (bool(cur["omit_global_task"]) if (isinstance(cur, dict) and "omit_global_task" in cur)
+                   else _omits_global_task(settings))
+        return cal_bias_omit_l3 if is_omit else cal_bias
     haz_logit_mean = float(getattr(settings, "atom_mc_hazard_logit_mean", 0.9817))
     haz_logit_std = float(getattr(settings, "atom_mc_hazard_logit_std", 2.1920))
     haz_drop_mean = float(getattr(settings, "atom_mc_hazard_drop_mean", 0.0984))
@@ -1466,7 +1544,7 @@ def _closed_loop(harness, policy, settings, public, task_id, correlation, task_i
                 if first_raw_q is None:
                     first_raw_q = float(q)
                 last_raw_q = float(q)
-                p_cal = calibrate_probability(q, temperature=cal_temp, logit_bias=cal_bias)
+                p_cal = calibrate_probability(q, temperature=cal_temp, logit_bias=_eff_cal_bias(current))
                 prev_calibrated_p = last_calibrated_p
                 last_calibrated_p = p_cal
             if mc_log is not None and threshold is not None:
@@ -1477,6 +1555,56 @@ def _closed_loop(harness, policy, settings, public, task_id, correlation, task_i
                     rec["below_threshold"] = (p_cal if p_cal is not None else q) < eff_threshold and _mc_gated(settings, index)
                 mc_log.append(rec)
             ode_cv = _extract_ode_vel_cv(prediction)
+            if (eff_threshold is not None and p_cal < eff_threshold and _mc_gated(settings, index)
+                    and index == 0 and getattr(settings, "atom_mc_omit_l3_fallback", False)
+                    and current is not None and isinstance(current.get("sub_task"), str) and current["sub_task"].strip()
+                    and current.get("atom") is not None
+                    and not (bool(current["omit_global_task"]) if "omit_global_task" in current
+                             else _omits_global_task(settings))):
+                # Zero-step L3 -> L2+L1 counterfactual prompt-shift rescue: when an out-of-distribution L3 Global Task
+                # string alone depresses MCJudge confidence while explicit L2+L1 has strong confidence, probe
+                # omit_global_task=True non-mutatingly at 0 sim steps / 0 LLM tokens.
+                fb_floor = max(float(eff_threshold),
+                               float(getattr(settings, "atom_mc_omit_l3_min_probability", 0.34)))
+                fb_current = dict(current, omit_global_task=True)
+                fb_instruction = harness.actor_presentation.present_text(
+                    atom_levels.render(fb_current, omit_global_task=True)
+                ).strip()
+                try:
+                    fb_pred = _infer_policy(policy, paths, fb_instruction, task_instruction, fb_current, atom, mc,
+                                            counterfactual=True)
+                    fb_q = fb_pred.get("q_l2")
+                    fb_p_cal = (calibrate_probability(fb_q, temperature=cal_temp, logit_bias=cal_bias_omit_l3)
+                                if (type(fb_q) in (int, float) and 0 <= fb_q <= 1) else None)
+                except Exception:
+                    fb_pred, fb_q, fb_p_cal = None, None, None
+                harness.store.event("policy_delegation.mc_omit_l3_probe", dict(
+                    delegation_id=delegation_id, orig_q_l2=round(float(q), 5), orig_p_cal=round(float(p_cal), 6),
+                    fb_q_l2=(round(float(fb_q), 5) if fb_q is not None else None),
+                    fb_p_cal=(round(float(fb_p_cal), 6) if fb_p_cal is not None else None),
+                    fb_floor=fb_floor, adopted=bool(fb_p_cal is not None and fb_p_cal >= fb_floor),
+                ), correlation, source="policy_delegation")
+                if fb_p_cal is not None and fb_p_cal >= fb_floor:
+                    prediction = fb_pred
+                    current = fb_current
+                    active_instruction = fb_instruction
+                    q = fb_q
+                    p_cal = fb_p_cal
+                    first_raw_q = float(q)
+                    last_raw_q = float(q)
+                    last_calibrated_p = p_cal
+                    ode_cv = _extract_ode_vel_cv(prediction)
+                    prediction_ref = harness.store.put_artifact(canonical(dict(
+                        delegation_id=delegation_id, inference_index=index, policy=policy_identity(settings),
+                        instruction=active_instruction, prediction=prediction, mc_omit_l3_rescued=True,
+                    )).encode(), "policy_prediction", "application/json", "observer")
+                    if mc_log:
+                        rec = _mc_record(index, prediction, current, settings, tracker, motion_index, atom_updates,
+                                         calibrated_p=p_cal, remaining_steps=mc_rem_sent,
+                                         calibrated_mode=calibrated_mode)
+                        if eff_threshold != threshold:
+                            rec["below_threshold"] = p_cal < eff_threshold and _mc_gated(settings, index)
+                        mc_log[-1] = rec
             if eff_threshold is not None and p_cal < eff_threshold and _mc_gated(settings, index):
                 _discard_pending(pending)
                 inferences.append(dict(index=index, sim_frame=prediction.get("sim_frame"),
@@ -1487,7 +1615,7 @@ def _closed_loop(harness, policy, settings, public, task_id, correlation, task_i
                 final_observation = harness.latest["observation_id"]
                 if calibrated_mode:
                     last_rejection_diag = build_rejection_diagnostics(
-                        q, p_cal, eff_threshold, temperature=cal_temp, logit_bias=cal_bias,
+                        q, p_cal, eff_threshold, temperature=cal_temp, logit_bias=_eff_cal_bias(current),
                         remaining_steps=mc_rem_sent, remaining_steps_mode=mc_rem_mode)
                     detail_msg = (f"Atom calibrated confidence {round(p_cal, 4)} (raw q_l2={round(float(q), 4)}) "
                                   f"below {eff_threshold}")
@@ -1580,7 +1708,8 @@ def _closed_loop(harness, policy, settings, public, task_id, correlation, task_i
                                         swap_q = swap_pred.get("q_l2")
                                         if type(swap_q) not in (int, float) or not 0 <= swap_q <= 1:
                                             raise ValueError("missing_or_invalid_atom_q_l2")
-                                        swap_p_cal = calibrate_probability(swap_q, temperature=cal_temp, logit_bias=cal_bias)
+                                        swap_p_cal = calibrate_probability(swap_q, temperature=cal_temp,
+                                                                           logit_bias=_eff_cal_bias(swapped_current))
                                 except Exception as error:
                                     _discard_pending(pending)
                                     stop = _stop_from_bridge(error)
@@ -2531,6 +2660,9 @@ def run_zero_llm_l3_fallback(harness, *, correlation=None):
         atom_mc_soft_warn_probability=None,
         atom_synergy=False,
         atom_synergy_v4=False,
+        atom_synergy_v6=False,
+        atom_mc_omit_l3_fallback=False,
+        atom_max_non_progress_calls=None,
         atom_arm_arbitration=False,
         atom_lock_passive_arm=False,
         atom_empty_close_retry_max=0,

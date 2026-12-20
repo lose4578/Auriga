@@ -659,6 +659,7 @@ def public_definitions(*, vggt_height=False, object_table=False, scene3d=False, 
             whole_step = delegation_gate.whole_step(wall_oss_atom)
             synergy = delegation_gate.synergy_enabled(wall_oss_atom)
             synergy_v4 = delegation_gate.synergy_v4_enabled(wall_oss_atom)
+            synergy_v6 = delegation_gate.synergy_v6_enabled(wall_oss_atom)
             grasp_points = delegation_gate.grasp_snap(wall_oss_atom)
             item["description"] = tool_description(wall_oss_gate, wall_oss_call_budget, *wall_oss_monitor,
                                                    atom=wall_oss_atom)
@@ -675,7 +676,8 @@ def public_definitions(*, vggt_height=False, object_table=False, scene3d=False, 
                 # The run fixes the call budget (wall_oss.call_budget_*); the actor does not choose one.
                 item["inputSchema"]["properties"].pop("max_policy_steps", None)
             item["_field_help"] = delegation_gate.field_help(wall_oss_gate, updates, per_call_omit, min_motions, hold,
-                                                             whole_step, synergy=synergy, synergy_v4=synergy_v4)
+                                                             whole_step, synergy=synergy, synergy_v4=synergy_v4,
+                                                             synergy_v6=synergy_v6)
             if grasp_points:
                 # wall_oss.atom_grasp_snap != off (element 16): the actor's grasp centre per arm.
                 from ...cortex.context.atom_delegation_gate import grasp_point_help
