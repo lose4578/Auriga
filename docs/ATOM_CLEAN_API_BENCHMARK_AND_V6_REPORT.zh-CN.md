@@ -177,4 +177,60 @@ pytest tests/test_atom_synergy_v6.py -v
 - `ATOM_CLEAN_API_BENCHMARK_AND_V6_REPORT.zh-CN.md`：本技术报告副本；
 - `summary_by_slice.json`：5 组实验在 `24×5 (N=120)`、`22×5 (N=110)`、`10×5 (N=50)`、`12×2 (N=24)` 四个切片上的完整聚合指标；
 - `per_task_24x5.tsv`：24 个任务的五组成功率、平均分、全包 Token、VLA 步数占比与停止原因对照表；
-- `per_case_600_episodes.tsv`：全部 `5 × 120 = 600` 局的逐局原始得分、Token 明细、请求轮次、耗时与步数记录。
+- `per_case_600_episodes.tsv`：全部 `5 × 120 = 600` 局的逐局原始得分、Token 明细、请求轮次、耗时与步数记录；
+- `clean_v6_pareto_10x5_results.json`：基于最新 `v6` 代码与全口径 `AllUnc = Actor + Monitor` 计费重算的 `21 × 50 = 1,050` 局 `Wave-1 10×5` 帕累托数据集；
+- `pareto_accuracy_vs_tokens.{png,svg}`、`pareto_accuracy_vs_speed.{png,svg}`、`pareto_v6_with_skydive_comparison.{png,svg}`：更新后的高清 300 DPI / 矢量双帕累托图与 `SkyDive` 联合对比图。
+
+---
+
+## 六、Clean-API 全口径 `v6` 帕累托前沿更新与 `SkyDive` 三档联合对比（`Wave-1 10×5, N=50/点`）
+
+基于最新 `Atom Synergy v6` 代码，我们在双机 16 × RTX 4090（`bjgpu02` + `ste-bj-4090-1`，统一 `Isaac Sim 5.1`）上补齐了 4 档新版中间帕累托配置（`4 × 50 = 200` 局），并对历史 `Wave-1 10×5` 全部实验点执行了两项严格对齐升级：
+1. **替换污染期 `P0` 基线**：剔除 `12-16` 上游污染窗口的旧 `P0_pure_harness`（`21/50 = 42.0% @ 1023.8k, 2115s`），全面替换为本次干净 API 实测的 **`Clean P0 Pure Harness`（`24/50 = 48.0%, 0.5930 @ 546.1k AllUnc, 1751s`）** 及 **`Clean WALL-OSS naive_atomic`（`22/50 = 44.0%, 0.5400 @ 522.3k AllUnc, 1574s`）**。
+2. **全口径未缓存 Token 计费（`AllUnc = Actor Uncached + Monitor VLM Tokens`）**：将所有 Macro / Synergy / Micro 配置在后台调用的视觉监督器（Progress Monitor VLM）Token 100% 纳入计费横轴（例如原 `OLD_P4_oneturn` 纯 Actor 仅 `23.4k`，补齐高频 Monitor `115.2k` 后真实成本为 `138.6k`）。
+
+### 6.1 `Wave-1 10×5`（`N = 50/50` 严格配对）全口径帕累托实测总表
+
+| 档位 / 条件名称 | 预设配置文件 | 成功率 (`N=50`) | 连续均分 (`Score`) | 全口径 `AllUnc` (`Actor + Mon`) | 总上下文 (`Tot`) | VLA 步数占比 | 兜底步数 (`FBStp`) | `MC-Rej / TO` | 单局墙钟 (`Wall`) | 帕累托角色 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| **`P5_pure_vla_0tok`** | [`exp-pareto-p5-pure-vla.json`](../configs/exp-pareto-p5-pure-vla.json) | `11/50` (**22.0%**) | `0.4000` | **`0.0k`** (`0.0 + 0.0k`) | `0.000M` | `100.0%` | `0` | `0 / 0` | **`452s`** (`3.88×`) | **★ 上凸包顶点 #1（0-Tok 极速端）** |
+| **`P3_mc3000 (V5_P3_14t_fb)`** | [`exp-pareto-p3-macro-v5-14turn-fallback.json`](../configs/exp-pareto-p3-macro-v5-14turn-fallback.json) | `17/50` (**34.0%**) | `0.4960` | **`130.4k`** (`102.5 + 27.8k`) | `0.442M` | `91.1%` | `16,570` | `1 / 26` | **`643s`** (`2.72×`) | **★ 上凸包顶点 #2（省 `76.1%` 计费）** |
+| **`V6_P2_synergy_20t_fb`** | [`exp-pareto-p2-synergy-v6-20turn-fallback.json`](../configs/exp-pareto-p2-synergy-v6-20turn-fallback.json) | `16/50` (`32.0%`) | **`0.5040`** | **`177.7k`** (`166.9 + 10.8k`) | `0.884M` | `46.9%` | `17,026` | `11 / 6` | `944s`* | 连续得分非支配前沿点（省 `67.5%`） |
+| **`V6_P2_macro_26t_fb`** | [`exp-pareto-p2-macro-v6-26turn-fallback.json`](../configs/exp-pareto-p2-macro-v6-26turn-fallback.json) | `16/50` (`32.0%`) | **`0.5190`** | **`204.3k`** (`175.4 + 28.9k`) | `0.918M` | `74.1%` | `7,950` | `1 / 24` | `1184s`* | 连续得分非支配前沿点（较 `V5_P2` **`+8.0%` 且省 `35.1k`**） |
+| **`V6_P1_5_synergy_34t_fb`** | [`exp-pareto-p1_5-synergy-v6-34turn-fallback.json`](../configs/exp-pareto-p1_5-synergy-v6-34turn-fallback.json) | **`22/50` (44.0%)** | **`0.5770`** | **`279.8k`** (`273.2 + 6.6k`) | `1.609M` | `25.3%` | `8,067` | `12 / 11` | `1421s`* | **★ 上凸包顶点 #3（省 `48.8%` 追平 `P1_macro` 成功率，严格支配旧 `P2_macro`）** |
+| **`OLD_P1_macro_full`** | [`exp-pareto-p1-macro-v6-full.json`](../configs/exp-pareto-p1-macro-v6-full.json) | `22/50` (`44.0%`) | **`0.6350`** | `432.0k` (`404.7 + 27.3k`) | `2.452M` | `55.6%` | `0` | `0 / 28` | `1118s` (`1.57×`) | 连续得分与速度非支配前沿点 |
+| **`★ V6_P1_synergy_v6_2`** | `atom-synergy-v6` (`goal_aware=true`) | **`27/50` (54.0%)** | **`0.6610`** | **`456.0k`** (`442.4 + 13.6k`) | `3.114M` | `12.2%` | `0` | `13 / 18` | `1514s` (`1.16×`) | **★ 上凸包顶点 #4（`10×5` 精度峰值：`+6.0%` vs 纯 S2，省 `16.5%`）** |
+| **`★ V6_P1_synergy_v6_3`** | [`atom-synergy-v6-mc3000.json`](../configs/atom-synergy-v6-mc3000.json) | **`26/50` (52.0%)** | **`0.6490`** | **`456.8k`** (`447.9 + 8.9k`) | `3.380M` | `12.5%` | `0` | `16 / 8` | **`1353s`** (`1.29×`) | **★ `24×5` 全集冠军（120 局达 `54.2% @ 366.8k`）与速度–精度前沿顶点** |
+| `V5_P1_synergy_high` | [`atom-synergy-v5-mc3000-fastmon.json`](../configs/atom-synergy-v5-mc3000-fastmon.json) | `26/50` (`52.0%`) | `0.6450` | `508.5k` (`491.1 + 17.4k`) | `3.469M` | `13.1%` | `0` | `17 / 13` | `1488s` (`1.18×`) | 上一版 `v5` 顶点（被 `v6.2 / v6.3` 全面严格支配：省 `52k` 且快 `135s`） |
+| `OLD_P2_macro_26t` | [`exp-pareto-p2-macro-26turn.json`](../configs/exp-pareto-p2-macro-26turn.json) | `18/50` (`36.0%`) | `0.5500` | `281.8k` (`252.6 + 29.1k`) | `0.852M` | `60.0%` | `0` | `0 / 22` | `658s` (`2.66×`) | 旧中段顶点（Token 维度已被 `V6_P1.5` 以 **`44% @ 279.8k`** 严格支配） |
+| `V5_P2_macro_26t_fb` | *(旧记忆截断消融)* | `12/50` (`24.0%`) | `0.4400` | `239.4k` (`211.3 + 28.0k`) | `0.948M` | `74.7%` | `9,552` | `1 / 25` | `775s` | 2 帧记忆截断消融（修复为 10 帧 `V6_P2_macro` 后提升至 `32.0% / 0.519 @ 204.3k`） |
+| `V6_P3_macro_14t_fb` | [`exp-pareto-p3-macro-v6-14turn-fallback.json`](../configs/exp-pareto-p3-macro-v6-14turn-fallback.json) | `11/50` (`22.0%`) | `0.3840` | `139.0k` (`108.6 + 30.4k`) | `0.499M` | `89.5%` | `15,607` | `0 / 28` | `939s`* | 消融发现：14 轮极短上限触发 L3 兜底前需保留手动动作后清旧帧（`V5_P3` `34.0%`） |
+| **`CLEAN_walloss_naive`** | [`exp-walloss-naive-atomic.json`](../configs/exp-walloss-naive-atomic.json) | `22/50` (`44.0%`) | `0.5400` | `522.3k` (`519.2 + 3.1k`) | `3.662M` | `8.6%` | `0` | `0 / 21` | `1574s` (`1.11×`) | 干净未特调开源基线（被 `V6_P1.5` 以 **近半 Token `279.8k`** 追平成功率并反超得分） |
+| **`CLEAN_P0_pure_harness`** | [`exp-pure-harness.json`](../configs/exp-pure-harness.json) | `24/50` (`48.0%`) | `0.5930` | `546.1k` (`546.1 + 0.0k`) | `3.953M` | `0.0%` | `0` | `0 / 0` | `1751s` (`1.00×`) | **Clean 纯 System-2 基线（被 `v6.2 / v6.3` 在精度、Token、速度三维度同时严格支配）** |
+
+> *注：带 `*` 的 4 组 `V6_*` 中间档在双机 16 卡 **35 并发高密满载**（单张 4090 同时运行 4~5 个 Isaac Sim 容器 + 跨机 SSH 隧道）下一次性压测完成，其原始墙钟秒数含约 `1.35×` 宿主机 GPU 时间片排队系数（例如 `V6_P1.5` 请求轮次比 `v6.3` 少 `37%`，同负载下真实耗时约为 `~980s`）。
+
+### 6.2 新版 Clean-API 全口径双帕累托图
+
+![Clean-API v6 Accuracy vs Tokens Pareto Frontier](figures/pareto_accuracy_vs_tokens.png)
+
+![Clean-API v6 Accuracy vs Speed Pareto Frontier](figures/pareto_accuracy_vs_speed.png)
+
+**核心突破点**：
+1. **`V6_P1.5_synergy_34t_fb`（`44.0% / 0.5770 @ 279.8k`）将中段帕累托前沿大幅上推**：在 `34` 轮上限处截断长尾无效 LLM 消耗并无缝移交 `0`-Token Pure-VLA `L3` 兜底（执行 `8,067` 步免费兜底动作），以 **比旧 `P2_macro`（`36.0% @ 281.8k`）更低的计费 Token 净增 `+8.0%` 成功率（`+4` 局）**，直接站上严格数学上凸包（`P5 [22%@0k] → P3 [34%@130.4k] → V6_P1.5 [44%@279.8k] → V6_P1 [54%@456.0k]`）。
+2. **修复 `26` 轮 `L3/L2` Macro 长程记忆截断（`V6_P2_macro_26t_fb`）**：移除误加的 `atom_long_term_max: 2` 后，26 轮 Macro 组成功率从 `V5_P2` 的 `24.0% (0.440) @ 239.4k` 跃升至 **`32.0% (0.519) @ 204.3k`（`+8.0%` 成功率且反省 `-35.1k` Token）**。
+3. **高精端 `v6.2 / v6.3` 同时支配 `v5` 与干净纯 Harness**：相比上一版 `V5_P1`（`52.0% / 0.645 @ 508.5k, 1488s`），`v6.2` 提升至 **`54.0% / 0.661 @ 456.0k`**（再省 `-52.5k`），`v6.3` 在保持 **`52.0% / 0.649 @ 456.8k`** 的同时将单局耗时压缩至 **`1353s`（快 `135s`）** 并在更大规模 `24×5 (120 局)` 上拿到 **`54.2% @ 366.8k`**。
+
+---
+
+### 6.3 与 `SkyDive`（`Auriga-Dive` 快/中/慢三档）的联合帕累托分析与融合路线
+
+我们将 `SkyDive` 团队在完全相同的 **`Wave-1 10×5`（50 局）** 与 **全口径 `AllUnc`（含主模型与 `Terra` 未缓存 Token）** 下测得的快、中、慢三档及 `C 线`（运行于 `pro603, Isaac Sim 6.1`）与本仓 `bj (Isaac Sim 5.1)` `Atom v6` 前沿进行了同轴对齐与同机归一化速度对比：
+
+![Atom Synergy v6 x SkyDive Joint Pareto Comparison](figures/pareto_v6_with_skydive_comparison.png)
+
+1. **三档高度互补，共同拼出从 `0k → 28k → 130k → 280k~312k → 456k` 无断层曲线**：
+   - **超低预算空白填补（`SkyDive 快档 · 快速 GUI`：`18.0% [9/50] @ 27.9k AllUnc`，`22×5` 为 `21.8% [24/110] @ 27.0k`，`0.19×` 用时 = `5.26×` 提速）**：采用“开局整句任务直接交 VLA 执行 + 步数达 85% 时 `Terra` 单次视觉检查 + 最多问 Sol 3 次”，填补了 System-2 架构在 `0k ~ 130k` 之间的空白档位。注意 `pro603` 的 `Isaac 6.1` 对纯 VLA 存在 **`-6% ~ -8%`** 仿真域折损（同配置 `P5 纯 VLA` 在 `5.1` 为 `22%`，在 `6.1` 降至 `14%~16%`）；待快档迁回 `4090 (Isaac 5.1)` 同分布环境后，预计在 **`~28k`** 处可达 **`~26%–30%`**，成为理想的 `P4` 超轻量顶点。
+   - **中预算段双路线印证（`Atom V6_P1.5` `44.0% @ 279.8k` + `SkyDive 中档 A 线 Sol-medium + robot_flow` `42.0% @ 312.4k, 0.65× 用时`）**：`SkyDive` 中档在承受 `Isaac 6.1` 仿真折损（同预设 `P2 26轮` 在 `6.1` 从 `36%` 跌至 `26%`）的情况下仍取得 `42.0% @ 312.4k`（`22×5` 达 `39.1% @ 249.3k`），与 `Atom V6_P1.5`（`44.0% @ 279.8k`）共同证明“整段子任务流委派（`robot_flow` / `subtask_queue`）+ 受限规划轮次”在中预算区间显著优于旧版逐段 Macro 轮询。
+   - **高精顶点收敛一致**：`SkyDive 慢档 (v4)`（`56.0% [28/50] @ 465.9k`）、`C 线 (Terra)`（`52.0% [26/50] @ 438.8k`）与 `Atom v6.2`（`54.0% [27/50] @ 456.0k`）、`Atom v6.3`（`52.0% [26/50] @ 456.8k`）全部收束在 **`52%–56% @ 439k–466k`**（1~2 局单次采样波动内），在两侧硬件上一致严格支配纯 System-2 Harness（`48.0% @ 546.1k`）。
+2. **跨机器口径说明**：由于 `pro603` 单机原始墙钟比高密多容器 `bj 4090` 快约 `1.3×`，上图右面板采用**同机相对高精档归一化耗时比（Normalized Episode Time Ratio）**消除硬件负载差异，真实反映各档位的算法级加速倍率。

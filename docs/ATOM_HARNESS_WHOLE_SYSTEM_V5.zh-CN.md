@@ -6,6 +6,10 @@
 > **累计对齐实测规模**：**2,240+ 局 RoboDojo 官方评分回合**（含 `Wave-1 10×5` **850 局** 17 组全集帕累托评测、`Full 42×5` **1,050 局** 5 组全基准矩阵、`48×2` **96 局**分层高波动轨迹融合 A/B、`small_10x2` **260 局**多置信度与公式消融）  
 > **置信度全历史实验与论文数据汇编**：[`docs/ATOM_CONFIDENCE_EXPERIMENTS_COMPENDIUM.zh-CN.md`](ATOM_CONFIDENCE_EXPERIMENTS_COMPENDIUM.zh-CN.md)（完整收录五代 23+ 组单模型、流匹配内生离散度、7 维运动学经验公式及正负消融数据）
 
+> [!IMPORTANT]
+> **2026-12-21 Clean-API 公平基准重测、`Atom Synergy v6` 与全口径帕累托前沿更新**：  
+> 针对 `12-14..12-18` 上游 API 中转窗口波动的同机干净重测（`5 × 120 = 600` 局）及基于 `v6` 代码 + 全口径 `AllUnc = Actor Uncached + Monitor VLM Tokens` 重算的 **`1,050` 局 `Wave-1 10×5` 最新双帕累托前沿（含 `SkyDive` 快/中/慢三档联合对比）** 已归档至 [**`docs/ATOM_CLEAN_API_BENCHMARK_AND_V6_REPORT.zh-CN.md`**](ATOM_CLEAN_API_BENCHMARK_AND_V6_REPORT.zh-CN.md)。文档内引用的 [`figures/pareto_accuracy_vs_tokens.png`](figures/pareto_accuracy_vs_tokens.png) 与 [`figures/pareto_accuracy_vs_speed.png`](figures/pareto_accuracy_vs_speed.png) 已同步更新为最新 Clean-API `v6` 全口径版本。
+
 ---
 
 ## 1. 顶层结论速览
