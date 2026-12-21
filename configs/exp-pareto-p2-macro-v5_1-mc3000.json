@@ -34,8 +34,6 @@
     "gate": "pickplace_v9",
     "instruction_levels": "l3_l2",
     "atom_memory": "episode",
-    "atom_long_term_max": 2,
-    "atom_invalidate_memory_on_manual_action": true,
     "atom_pareto_tier": "balanced",
     "atom_max_actor_calls": 26,
     "atom_finalize_on_call_cap": true,

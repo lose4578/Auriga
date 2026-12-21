@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "features": {
+    "actor_payload_profile": "lean_v2",
+    "tool_catalog_profile": "layered_v1",
+    "action_trajectory_delivery": "diagnostic",
+    "task_plan_required": false,
+    "self_briefing": false,
+    "external_perception": true,
+    "lean_projection": true,
+    "lean_projection_k": 1,
+    "lean_projection_block": 8,
+    "lean_compact": true,
+    "wall_oss": true
+  },
+  "model": {
+    "name": "gpt-6.2-sol",
+    "effort": "medium",
+    "native_memories": false
+  },
+  "images": {
+    "feedback_policy": "adaptive",
+    "reuse_exact_images": true,
+    "trim_oversized_requests": true,
+    "trim_max_inline_images": 24,
+    "trim_mode": "anchor_preserving"
+  },
+  "storage": {
+    "scene_blob_links": true,
+    "progress_frames": "exposed_only"
+  },
+  "wall_oss": {
+    "adapter": "atom",
+    "gate": "pickplace_v9",
+    "instruction_levels": "l3_l2",
+    "atom_memory": "episode",
+    "atom_pareto_tier": "balanced",
+    "atom_max_actor_calls": 26,
+    "atom_finalize_on_call_cap": true,
+    "atom_finalize_vla_fallback": true,
+    "replan_steps": 16,
+    "call_budget_max_steps": 2000,
+    "call_budget_fraction": 0.8,
+    "timeout_s": 120.0,
+    "chunk_timeout_s": 120.0,
+    "fusion_mode": "exec",
+    "fusion_brake_on_takeover": false,
+    "monitor_every_chunks": 4,
+    "monitor_takeover_consecutive": 2,
+    "monitor_model": "gpt-6.2-sol",
+    "monitor_timeout_s": 120.0,
+    "monitor_reasoning_effort": "low",
+    "monitor_max_tokens": 200,
+    "monitor_goal_aware": false,
+    "monitor_adaptive": false,
+    "atom_synergy": false,
+    "atom_lock_passive_arm": false,
+    "atom_kinematic_stall_guard": false,
+    "atom_mc_min_probability": 0.22,
+    "atom_mc_prompt": "as_sent",
+    "atom_mc_gate_inferences": 1,
+    "atom_mc_remaining_steps_mode": "call_budget_capped",
+    "atom_mc_remaining_steps_cap": 500,
+    "atom_mc_calibration_temperature": 3.171,
+    "atom_mc_calibration_bias": -0.95
+  }
+}
